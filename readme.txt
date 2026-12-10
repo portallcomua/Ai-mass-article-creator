@@ -4,7 +4,7 @@ Tags: ai writer, content rewriter, gallery, elementor, ua project manager
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP:      8.0
-Stable tag: 2.0.4
+Stable tag: 2.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,9 +28,12 @@ Ai mass article creator автоматизує створення редакці
 
 == Changelog ==
 
+= 2.0.5 =
+* Added varied Ukrainian display names and surnames for generated comment authors.
+* Kept generated comments as standalone comments with no WordPress user account, email, or profile link.
+
 = 2.0.4 =
 * Added title search and alphabetical sorting to the existing-article comments list.
-* Replaced the single editorial author label with distinct neutral reader-number aliases.
 * Improved GitHub update compatibility by avoiding a saved token for public release metadata.
 * Added the site domain alongside the site URL in Pay Box requests.
 
