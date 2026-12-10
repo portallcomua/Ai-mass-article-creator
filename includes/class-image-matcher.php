@@ -176,15 +176,23 @@ class SNP_Image_Matcher {
 			}
 		}
 
-		$score = 45;
-
-		// High trust bonus for verified enterprise sources (Google Places / Serper / Wikipedia).
-		$source = (string) ( $cand['source'] ?? '' );
-		if ( in_array( $source, array( 'Google Places Photos', 'Serper Google Images', 'Wikipedia', 'Wikimedia Commons' ), true ) ) {
-			$score += 30;
+		// Hard subject gate: a trusted image source is not enough; its title/alt/URL
+		// must identify the requested subject or closely match the AI-approved visual query.
+		$subject_stopwords = array( 'about', 'with', 'from', 'this', 'that', 'the', 'and', 'for', 'photo', 'image', 'picture', 'про', 'для', 'та', 'або', 'його', 'її', 'історія', 'історії', 'стаття' );
+		$subject_tokens = preg_split( '/[\s,;:()]+/u', mb_strtolower( (string) $context['query'], 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
+		$subject_tokens = array_values( array_unique( array_filter( $subject_tokens, function( $token ) use ( $subject_stopwords ) {
+			return mb_strlen( $token, 'UTF-8' ) >= 5 && ! in_array( $token, $subject_stopwords, true );
+		} ) ) );
+		$subject_hits = 0;
+		foreach ( $subject_tokens as $token ) {
+			if ( false !== mb_strpos( $meta_text, $token, 0, 'UTF-8' ) ) {
+				$subject_hits++;
+			}
 		}
 
-		// Check overlap with target query or verified industry terms.
+		$score = 0;
+
+		// Check overlap with the exact subject and AI-approved visual queries.
 		$positive_tokens = array();
 		foreach ( array_merge( array( $context['query'], $article['verified_industry'] ?? '' ), $article['image_search_terms'] ?? array() ) as $phrase ) {
 			$parts = preg_split( '/[\s,;]+/u', mb_strtolower( (string) $phrase, 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
@@ -203,7 +211,17 @@ class SNP_Image_Matcher {
 			}
 		}
 
-		$score += min( 30, $hits * 10 );
+		$score += min( 85, $hits * 15 );
+
+		// For named subjects (people, places, brands, events), require at least one
+		// distinctive exact-subject token. If the topic has no distinctive token,
+		// require multiple matches against the AI-approved visual description.
+		if ( ! empty( $subject_tokens ) && 0 === $subject_hits ) {
+			return 0;
+		}
+		if ( empty( $subject_tokens ) && $hits < 2 ) {
+			return 0;
+		}
 
 		// Penalize low-res icons, logos, SVGs, or avatar sprites.
 		if ( preg_match( '/(\.svg|favicon|sprite|logo-small|avatar|150x150)/i', (string) ( $cand['url'] ?? '' ) ) ) {
