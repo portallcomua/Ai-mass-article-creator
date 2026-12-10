@@ -3,7 +3,7 @@
  * Plugin Name:       Ai mass article creator
  * Plugin URI:        https://uaserver.pp.ua/
  * Description:       Генерація та глибокий рерайт унікальних статей (за темою + тегами або за назвою підприємства та адресою) зі 100% релевантним підбором фото, автогалереєю, адаптацією під Elementor/Gutenberg, перевіркою й експортом API та монетизацією Freemius + UA Project Manager PayBox.
- * Version:           2.0.0
+ * Version:           2.0.1
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Author:            portallcomua
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SNP_VERSION', '2.0.0' );
+define( 'SNP_VERSION', '2.0.1' );
 define( 'SNP_PLUGIN_SLUG', 'Ai-mass-article-creator' );
 define( 'SNP_PLUGIN_NAME', 'Ai mass article creator' );
 define( 'SNP_PLUGIN_FILE', __FILE__ );
@@ -50,6 +50,7 @@ require_once SNP_PLUGIN_DIR . 'includes/class-rewriter.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-image-matcher.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-editor-adapter.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-generator.php';
+require_once SNP_PLUGIN_DIR . 'includes/class-comments.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-admin-ui.php';
 
 /**
