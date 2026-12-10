@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SNP_GitHub_Updater {
 
-	const CACHE_KEY = 'snp_github_latest_release_v204';
+	const CACHE_KEY = 'snp_github_latest_release_v205';
 
 	public function __construct() {
 		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_update' ) );
