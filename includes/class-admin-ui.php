@@ -270,13 +270,13 @@ class SNP_Admin_UI {
 		$lang     = snp_get_site_output_language();
 		$is_uk    = ( 'uk' === $lang );
 		$tab      = isset( $_GET['tab'] ) ? sanitize_key( (string) $_GET['tab'] ) : 'generator';
-		if ( $is_pro && 'plans' === $tab ) {
-			$tab = 'generator';
-		}
 		$settings = snp_get_settings();
 		$env      = SNP_Editor_Adapter::detect_environment();
 		$license  = SNP_UAPM_Billing::get_license_summary();
 		$is_pro   = ! empty( $license['active_pro'] );
+		if ( $is_pro && 'plans' === $tab ) {
+			$tab = 'generator';
+		}
 		$trial    = SNP_UAPM_Billing::get_trial_status();
 		$pricing  = SNP_UAPM_Billing::get_localized_pro_price( $lang );
 		$plans    = SNP_UAPM_Billing::get_plans_comparison( $lang );
