@@ -27,7 +27,7 @@ jobs:
       - name: Upload installable ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Ai-mass-article-creator-2.0.2
+          name: Ai-mass-article-creator-2.0.3
           path: Ai-mass-article-creator.zip
           if-no-files-found: error
 
