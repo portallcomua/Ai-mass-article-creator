@@ -33,7 +33,7 @@ jobs:
 
       - name: Read plugin version
         id: version
-        run: echo "version=$(sed -n 's/^[[:space:]]*\\* Version:[[:space:]]*//p' Ai-mass-article-creator.php | head -n1 | tr -d '\r')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -n 's/^[[:space:]]*\* Version:[[:space:]]*//p' Ai-mass-article-creator.php | head -n1 | tr -d '\r')" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release with ZIP asset
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
