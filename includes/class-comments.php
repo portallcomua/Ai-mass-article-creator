@@ -46,7 +46,7 @@ class SNP_Comments {
 		$content = trim( preg_replace( '/\s+/', ' ', $content ) );
 		$content = function_exists( 'mb_substr' ) ? mb_substr( $content, 0, 7000 ) : substr( $content, 0, 7000 );
 
-		$system = 'Ти допомагаєш редактору підготувати чернетки коментарів до статей. Не видавай коментарі за реальні відгуки читачів і не вигадуй особистий досвід, факти чи події. Поверни лише коректний JSON-масив рядків без Markdown.';
+		$system = 'Ти допомагаєш редакції підготувати змістовні редакційні коментарі до статей. Не видавай їх за особистий досвід читачів, не вигадуй особисті історії, факти чи події. Поверни лише коректний JSON-масив рядків без Markdown.';
 		$prompt = sprintf(
 			"Підготуй рівно %d різних коментарів до статті мовою %s. Стиль: %s. Кожен коментар має бути змістовним, прив'язаним до тексту статті, 1–3 речення. Не повторюй заголовок, не використовуй рекламні заклики, не додавай вигаданих особистих історій. Поверни лише JSON-масив рядків.\n\nЗаголовок: %s\n\nТекст статті:\n%s",
 			$count,
@@ -71,7 +71,7 @@ class SNP_Comments {
 
 		$created = array();
 		$seen = array();
-		$comment_author = ( 'uk' === $lang ) ? 'AI-помічник (згенеровано ШІ)' : 'AI assistant (AI-generated)';
+		$comment_author = ( 'uk' === $lang ) ? 'Редакція' : 'Editorial';
 		foreach ( $items as $item ) {
 			if ( ! is_string( $item ) ) {
 				continue;
@@ -92,8 +92,8 @@ class SNP_Comments {
 					'comment_content'      => $comment,
 					'comment_type'         => '',
 					'comment_parent'       => 0,
-					'user_id'              => get_current_user_id(),
-					'comment_approved'     => 0,
+					'user_id'              => 0,
+					'comment_approved'     => 1,
 					'comment_agent'        => 'AI Mass Article Creator',
 				)
 			);
@@ -118,7 +118,7 @@ class SNP_Comments {
 			'post_title' => get_the_title( $post_id ),
 			'created'  => $created,
 			'count'    => count( $created ),
-			'status'   => 'pending',
+			'status'   => 'publish',
 		);
 	}
 }
