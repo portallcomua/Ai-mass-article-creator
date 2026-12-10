@@ -39,6 +39,9 @@ class SNP_Generator {
 		$status  = in_array( $input['status'] ?? 'draft', array( 'draft', 'publish', 'pending' ), true )
 			? (string) $input['status']
 			: 'draft';
+		$auto_comments  = ! empty( $input['auto_comments'] );
+		$comments_count = max( 1, min( 5, absint( $input['comments_count'] ?? 3 ) ) );
+		$comments_style = sanitize_key( (string) ( $input['comments_style'] ?? 'discussion' ) );
 
 		if ( '' === $query ) {
 			return new WP_Error(
@@ -105,6 +108,11 @@ class SNP_Generator {
 			update_post_meta( $post_id, $meta_key, $meta_value );
 		}
 
+		$comments_result = null;
+		if ( $auto_comments ) {
+			$comments_result = SNP_Comments::generate_for_post( (int) $post_id, $comments_count, $comments_style );
+		}
+
 		return array(
 			'post_id'          => $post_id,
 			'edit_url'         => get_edit_post_link( $post_id, 'raw' ),
@@ -120,6 +128,8 @@ class SNP_Generator {
 			'gallery_count'    => count( $media['gallery_ids'] ),
 			'rejected_images'  => $media['rejected_count'],
 			'sources_used'     => $context['used_sources'],
+			'comments_count'   => ( is_array( $comments_result ) && isset( $comments_result['count'] ) ) ? (int) $comments_result['count'] : 0,
+			'comments_error'   => is_wp_error( $comments_result ) ? $comments_result->get_error_message() : '',
 		);
 	}
 }
