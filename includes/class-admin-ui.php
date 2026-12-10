@@ -270,6 +270,9 @@ class SNP_Admin_UI {
 		$lang     = snp_get_site_output_language();
 		$is_uk    = ( 'uk' === $lang );
 		$tab      = isset( $_GET['tab'] ) ? sanitize_key( (string) $_GET['tab'] ) : 'generator';
+		if ( $is_pro && 'plans' === $tab ) {
+			$tab = 'generator';
+		}
 		$settings = snp_get_settings();
 		$env      = SNP_Editor_Adapter::detect_environment();
 		$license  = SNP_UAPM_Billing::get_license_summary();
@@ -291,19 +294,11 @@ class SNP_Admin_UI {
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( SNP_PLUGIN_NAME ); ?> — v<?php echo esc_html( SNP_VERSION ); ?></h1>
-			<p>
-				<?php
-				echo esc_html(
-					sprintf(
-						$is_uk
-							? 'Мова генерації: Українська · Редактор сайту: %s · Доступ: %s'
-							: 'Output Language: English · Site Editor: %s · Access: %s',
-						strtoupper( $env['resolved'] ),
-						$plan_badge
-					)
-				);
-				?>
-			</p>
+			<?php if ( $is_pro ) : ?>
+				<p><span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:4px;padding:6px 10px;font-weight:700;">PRO <?php echo $is_uk ? 'активовано — без обмежень' : 'activated — unlimited access'; ?></span></p>
+			<?php else : ?>
+				<p><?php echo esc_html( sprintf( $is_uk ? 'Мова генерації: Українська · Редактор сайту: %s · Доступ: %s' : 'Output Language: English · Site Editor: %s · Access: %s', strtoupper( $env['resolved'] ), $plan_badge ) ); ?></p>
+			<?php endif; ?>
 
 			<?php if ( isset( $_GET['imported'] ) ) : ?>
 				<div class="notice notice-success is-dismissible">
@@ -332,9 +327,11 @@ class SNP_Admin_UI {
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=providers" class="nav-tab <?php echo 'providers' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Сервіси API, Перевірка та Експорт' : 'API Providers, Verify & Export'; ?>
 				</a>
+				<?php if ( ! $is_pro ) : ?>
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=plans" class="nav-tab <?php echo 'plans' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Тариф Free / PRO' : 'Free / PRO Plans'; ?>
 				</a>
+				<?php endif; ?>
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=comments" class="nav-tab <?php echo 'comments' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Коментарі' : 'Comments'; ?>
 				</a>
@@ -622,14 +619,14 @@ class SNP_Admin_UI {
 								if (item.error) {
 									const err = document.createElement('p'); err.textContent = item.error; block.appendChild(err);
 								} else {
-									const count = document.createElement('p'); count.textContent = item.count + ' <?php echo esc_js( $is_uk ? 'коментарів — очікують модерації' : 'comments — pending moderation' ); ?>'; block.appendChild(count);
+									const count = document.createElement('p'); count.textContent = item.count + ' <?php echo esc_js( $is_uk ? 'коментарів опубліковано' : 'comments published' ); ?>'; block.appendChild(count);
 									item.created.forEach(function(comment){ const p = document.createElement('p'); p.textContent = comment.content; block.appendChild(p); });
 								}
 								output.appendChild(block);
 							});
 							const link = document.createElement('a');
-							link.href = '<?php echo esc_js( admin_url( 'edit-comments.php?comment_status=moderated' ) ); ?>';
-							link.textContent = '<?php echo esc_js( $is_uk ? 'Перейти до модерації коментарів' : 'Open comment moderation' ); ?>';
+							link.href = '<?php echo esc_js( admin_url( 'edit-comments.php' ) ); ?>';
+							link.textContent = '<?php echo esc_js( $is_uk ? 'Переглянути коментарі' : 'View comments' ); ?>';
 							output.appendChild(link);
 						} catch (error) {
 							output.textContent = '<?php echo esc_js( $is_uk ? 'Помилка з’єднання. Спробуйте ще раз.' : 'Connection error. Please try again.' ); ?>';
