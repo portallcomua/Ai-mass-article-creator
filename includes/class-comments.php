@@ -71,6 +71,7 @@ class SNP_Comments {
 
 		$created = array();
 		$seen = array();
+		$comment_author = ( 'uk' === $lang ) ? 'AI-помічник (згенеровано ШІ)' : 'AI assistant (AI-generated)';
 		foreach ( $items as $item ) {
 			if ( ! is_string( $item ) ) {
 				continue;
@@ -85,7 +86,7 @@ class SNP_Comments {
 			$comment_id = wp_insert_comment(
 				array(
 					'comment_post_ID'      => $post_id,
-					'comment_author'       => 'AI-помічник (згенеровано ШІ)',
+					'comment_author'       => $comment_author,
 					'comment_author_email' => '',
 					'comment_author_url'   => '',
 					'comment_content'      => $comment,
