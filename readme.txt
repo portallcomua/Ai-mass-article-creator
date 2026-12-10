@@ -4,7 +4,7 @@ Tags: ai writer, content rewriter, gallery, elementor, ua project manager
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP:      8.0
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,13 @@ Ai mass article creator автоматизує створення редакці
 * Підтримка всіх популярних платних і безкоштовних API (працюють виключно при заповненому полі ключа).
 
 == Changelog ==
+
+= 2.0.2 =
+* Existing article comments: select one, several, or all published posts.
+* New article generation: optionally create comments automatically using the chosen count and style.
+* Tightened image subject matching to reject unrelated photos even from trusted image sources.
+
+
 
 = 2.0.1 =
 * Повернуто окрему вкладку «Коментарі» для AI-генерації коментарів до опублікованих статей.
