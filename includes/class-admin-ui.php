@@ -23,6 +23,7 @@ class SNP_Admin_UI {
 		add_action( 'admin_post_snp_export_apis', array( $this, 'handle_export_apis' ) );
 		add_action( 'admin_post_snp_import_apis', array( $this, 'handle_import_apis' ) );
 		add_action( 'wp_ajax_snp_generate_article', array( $this, 'handle_ajax_generate' ) );
+		add_action( 'wp_ajax_snp_generate_comments', array( $this, 'handle_ajax_generate_comments' ) );
 		add_action( 'wp_ajax_snp_verify_api_key', array( $this, 'handle_ajax_verify_api_key' ) );
 	}
 
@@ -211,6 +212,26 @@ class SNP_Admin_UI {
 	}
 
 	/**
+	 * Generate AI comment drafts for a published post.
+	 */
+	public function handle_ajax_generate_comments(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
+		}
+		check_ajax_referer( 'snp_generate_comments_nonce', 'nonce' );
+
+		$post_id = absint( $_POST['post_id'] ?? 0 );
+		$count   = max( 1, min( 5, absint( $_POST['count'] ?? 3 ) ) );
+		$style   = sanitize_key( (string) ( $_POST['style'] ?? 'discussion' ) );
+
+		$result = SNP_Comments::generate_for_post( $post_id, $count, $style );
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ), 400 );
+		}
+		wp_send_json_success( $result );
+	}
+
+	/**
 	 * AJAX handler for live verification of any single API key (unsaved or saved).
 	 */
 	public function handle_ajax_verify_api_key(): void {
@@ -295,6 +316,9 @@ class SNP_Admin_UI {
 				</a>
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=plans" class="nav-tab <?php echo 'plans' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Тариф Free / PRO' : 'Free / PRO Plans'; ?>
+				</a>
+				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=comments" class="nav-tab <?php echo 'comments' === $tab ? 'nav-tab-active' : ''; ?>">
+					<?php echo $is_uk ? 'Коментарі' : 'Comments'; ?>
 				</a>
 			</h2>
 
@@ -468,6 +492,101 @@ class SNP_Admin_UI {
 						metricsEl.textContent = '100% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: ' + generatedCount + ' / ' + total;
 						if (createdViewUrls.length > 0) {
 							viewActionEl.style.display = 'flex';
+						}
+					});
+				})();
+				</script>
+			<?php elseif ( 'comments' === $tab ) : ?>
+				<?php
+				$comment_posts = get_posts(
+					array(
+						'post_type'      => 'post',
+						'post_status'    => 'publish',
+						'numberposts'    => 60,
+						'orderby'        => 'date',
+						'order'          => 'DESC',
+						'suppress_filters' => false,
+					)
+				);
+				?>
+				<div class="card" style="max-width: 900px; padding: 20px; margin-top: 20px;">
+					<h3><?php echo $is_uk ? 'Генерація коментарів до статей' : 'Generate Article Comment Drafts'; ?></h3>
+					<p><?php echo $is_uk ? 'Оберіть опубліковану статтю та створіть змістовні коментарі за допомогою налаштованих AI API.' : 'Choose a published post and create relevant comment drafts using your configured AI APIs.'; ?></p>
+					<p><strong><?php echo $is_uk ? 'Усі коментарі зберігаються зі статусом «Очікує модерації» та позначкою «згенеровано ШІ».' : 'All comments are saved as pending moderation and clearly attributed as AI-generated.'; ?></strong></p>
+					<form id="snp-comments-form">
+						<table class="form-table">
+							<tr>
+								<th><label for="snp-comments-post"><?php echo $is_uk ? 'Стаття' : 'Article'; ?></label></th>
+								<td>
+									<select id="snp-comments-post" name="post_id" class="large-text" required>
+										<option value=""><?php echo $is_uk ? 'Оберіть статтю…' : 'Select an article…'; ?></option>
+										<?php foreach ( $comment_posts as $comment_post ) : ?>
+											<option value="<?php echo (int) $comment_post->ID; ?>"><?php echo esc_html( get_the_date( 'd.m.Y', $comment_post ) . ' — ' . $comment_post->post_title ); ?></option>
+										<?php endforeach; ?>
+									</select>
+								</td>
+							</tr>
+							<tr>
+								<th><label for="snp-comments-count"><?php echo $is_uk ? 'Кількість коментарів' : 'Number of comments'; ?></label></th>
+								<td><input type="number" id="snp-comments-count" name="count" min="1" max="5" value="3" /></td>
+							</tr>
+							<tr>
+								<th><label for="snp-comments-style"><?php echo $is_uk ? 'Стиль коментарів' : 'Comment style'; ?></label></th>
+								<td>
+									<select id="snp-comments-style" name="style">
+										<option value="discussion"><?php echo $is_uk ? 'Для обговорення' : 'Discussion'; ?></option>
+										<option value="supportive"><?php echo $is_uk ? 'Доброзичливі' : 'Supportive'; ?></option>
+										<option value="question"><?php echo $is_uk ? 'Із запитаннями' : 'Questions'; ?></option>
+										<option value="neutral"><?php echo $is_uk ? 'Нейтральні' : 'Neutral'; ?></option>
+									</select>
+								</td>
+							</tr>
+						</table>
+						<p><button type="submit" class="button button-primary" id="snp-comments-submit"><?php echo $is_uk ? 'Згенерувати коментарі' : 'Generate comments'; ?></button></p>
+						<div id="snp-comments-result" aria-live="polite"></div>
+					</form>
+				</div>
+				<script>
+				(function(){
+					const form = document.getElementById('snp-comments-form');
+					if (!form) return;
+					form.addEventListener('submit', async function(e){
+						e.preventDefault();
+						const button = document.getElementById('snp-comments-submit');
+						const output = document.getElementById('snp-comments-result');
+						button.disabled = true;
+						output.textContent = '<?php echo esc_js( $is_uk ? 'Генерація…' : 'Generating…' ); ?>';
+						const data = new FormData(form);
+						data.append('action', 'snp_generate_comments');
+						data.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_generate_comments_nonce' ) ); ?>');
+						try {
+							const response = await fetch(ajaxurl, { method: 'POST', body: data });
+							const result = await response.json();
+							output.replaceChildren();
+							if (!result.success) {
+								output.textContent = result.data && result.data.message ? result.data.message : 'Generation failed';
+								output.style.color = '#b91c1c';
+								return;
+							}
+							const heading = document.createElement('p');
+							heading.textContent = '<?php echo esc_js( $is_uk ? 'Створено коментарів: ' : 'Comments created: ' ); ?>' + result.data.count + ' — <?php echo esc_js( $is_uk ? 'усі очікують модерації.' : 'all pending moderation.' ); ?>';
+							output.appendChild(heading);
+							result.data.created.forEach(function(item){
+								const paragraph = document.createElement('p');
+								paragraph.textContent = item.content;
+								paragraph.style.cssText = 'padding:10px;background:#f6f7f7;border-left:3px solid #2271b1;';
+								output.appendChild(paragraph);
+							});
+							const link = document.createElement('a');
+							link.href = '<?php echo esc_js( admin_url( 'edit-comments.php?comment_status=moderated' ) ); ?>';
+							link.textContent = '<?php echo esc_js( $is_uk ? 'Перейти до модерації коментарів' : 'Open comment moderation' ); ?>';
+							output.appendChild(link);
+							output.style.color = '';
+						} catch (error) {
+							output.textContent = '<?php echo esc_js( $is_uk ? 'Помилка з’єднання. Спробуйте ще раз.' : 'Connection error. Please try again.' ); ?>';
+							output.style.color = '#b91c1c';
+						} finally {
+							button.disabled = false;
 						}
 					});
 				})();
