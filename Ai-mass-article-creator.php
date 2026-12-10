@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Ai mass article creator
  * Plugin URI:        https://uaserver.pp.ua/
- * Description:       Генерація та глибокий рерайт унікальних статей (за темою + тегами або за назвою підприємства та адресою) зі 100% релевантним підбором фото, автогалереєю, адаптацією під Elementor/Gutenberg, перевіркою й експортом API та монетизацією Freemius + UA Project Manager PayBox.
+ * Description:       Генерація та глибокий рерайт унікальних статей (за темою + тегами або за назвою підприємства та адресою) зі 100% релевантним підбором фото, автогалереєю, адаптацією під Elementor/Gutenberg, генерацією коментарів, перевіркою й експортом API та монетизацією Freemius + UA Project Manager PayBox.
  * Version:           2.0.1
  * Requires at least: 6.0
  * Requires PHP:      8.0
