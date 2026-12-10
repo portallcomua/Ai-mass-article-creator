@@ -71,7 +71,6 @@ class SNP_Comments {
 
 		$created = array();
 		$seen = array();
-		$comment_author = ( 'uk' === $lang ) ? 'Редакція' : 'Editorial';
 		foreach ( $items as $item ) {
 			if ( ! is_string( $item ) ) {
 				continue;
@@ -83,6 +82,7 @@ class SNP_Comments {
 			}
 			$seen[ $key ] = true;
 
+			$comment_author = ( 'uk' === $lang ) ? sprintf( 'Читач №%04d', wp_rand( 1000, 9999 ) ) : sprintf( 'Reader #%04d', wp_rand( 1000, 9999 ) );
 			$comment_id = wp_insert_comment(
 				array(
 					'comment_post_ID'      => $post_id,

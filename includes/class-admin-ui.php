@@ -538,8 +538,8 @@ class SNP_Admin_UI {
 						'post_type'        => 'post',
 						'post_status'      => 'publish',
 						'numberposts'      => -1,
-						'orderby'          => 'date',
-						'order'            => 'DESC',
+						'orderby'          => 'title',
+						'order'            => 'ASC',
 						'suppress_filters' => false,
 					)
 				);
@@ -547,15 +547,16 @@ class SNP_Admin_UI {
 				<div class="card" style="max-width: 1000px; padding: 20px; margin-top: 20px;">
 					<h3><?php echo $is_uk ? 'Коментарі до вже створених статей' : 'Comments for Existing Articles'; ?></h3>
 					<p><?php echo $is_uk ? 'Позначте одну, декілька статей або натисніть «Вибрати всі». Для кожної обраної статті буде створено вказану кількість коментарів.' : 'Select one, several, or all published articles. The selected number of comments will be generated for each article.'; ?></p>
-					<p><label><input type="checkbox" id="snp-comments-select-all" /> <strong><?php echo $is_uk ? 'Вибрати всі статті' : 'Select all articles'; ?></strong></label></p>
+					<p><label for="snp-comments-search"><strong><?php echo $is_uk ? 'Пошук за назвою статті' : 'Search articles by title'; ?></strong></label><br /><input type="search" id="snp-comments-search" class="regular-text" style="width:100%;max-width:520px;" placeholder="<?php echo esc_attr( $is_uk ? 'Почніть вводити назву…' : 'Start typing a title…' ); ?>" /></p>
+					<p><label><input type="checkbox" id="snp-comments-select-all" /> <strong><?php echo $is_uk ? 'Вибрати всі знайдені статті' : 'Select all visible articles'; ?></strong></label> <span id="snp-comments-visible-count" class="description"></span></p>
 					<div style="max-height:360px; overflow:auto; border:1px solid #dcdcde; padding:10px; background:#fff;">
 						<?php if ( empty( $comment_posts ) ) : ?>
 							<p><?php echo $is_uk ? 'Опублікованих статей поки немає.' : 'There are no published articles yet.'; ?></p>
 						<?php else : ?>
 							<?php foreach ( $comment_posts as $comment_post ) : ?>
-								<label style="display:block; padding:5px 0; border-bottom:1px solid #f0f0f1;">
+								<label class="snp-comments-post-row" data-title="<?php echo esc_attr( $comment_post->post_title ); ?>" style="display:block; padding:5px 0; border-bottom:1px solid #f0f0f1;">
 									<input type="checkbox" class="snp-comments-post-checkbox" name="post_ids[]" value="<?php echo (int) $comment_post->ID; ?>" />
-									<?php echo esc_html( get_the_date( 'd.m.Y', $comment_post ) . ' — ' . $comment_post->post_title ); ?>
+									<?php echo esc_html( $comment_post->post_title ); ?>
 								</label>
 							<?php endforeach; ?>
 						<?php endif; ?>
@@ -587,9 +588,15 @@ class SNP_Admin_UI {
 					const form = document.getElementById('snp-comments-form');
 					if (!form) return;
 					const all = document.getElementById('snp-comments-select-all');
+					const search = document.getElementById('snp-comments-search');
+					const rows = Array.from(document.querySelectorAll('.snp-comments-post-row'));
 					const checks = Array.from(document.querySelectorAll('.snp-comments-post-checkbox'));
-					if (all) all.addEventListener('change', function(){ checks.forEach(function(box){ box.checked = all.checked; }); });
-					checks.forEach(function(box){ box.addEventListener('change', function(){ if (all) all.checked = checks.length > 0 && checks.every(function(item){ return item.checked; }); }); });
+					const visibleChecks = function(){ return rows.filter(function(row){ return row.style.display !== 'none'; }).map(function(row){ return row.querySelector('.snp-comments-post-checkbox'); }).filter(Boolean); };
+					const updateVisibleCount = function(){ const visible=visibleChecks(); const el=document.getElementById('snp-comments-visible-count'); if(el) el.textContent='('+visible.length+')'; if(all){ all.checked=visible.length>0 && visible.every(function(box){return box.checked;}); all.indeterminate=visible.some(function(box){return box.checked;}) && !all.checked; } };
+					if(search) search.addEventListener('input',function(){ const q=search.value.trim().toLocaleLowerCase(); rows.forEach(function(row){ row.style.display=row.dataset.title.toLocaleLowerCase().includes(q)?'block':'none'; }); updateVisibleCount(); });
+					if(all) all.addEventListener('change',function(){ visibleChecks().forEach(function(box){box.checked=all.checked;}); updateVisibleCount(); });
+					checks.forEach(function(box){box.addEventListener('change',updateVisibleCount);});
+					updateVisibleCount();
 					form.addEventListener('submit', async function(e){
 						e.preventDefault();
 						const selected = checks.filter(function(box){ return box.checked; }).map(function(box){ return box.value; });

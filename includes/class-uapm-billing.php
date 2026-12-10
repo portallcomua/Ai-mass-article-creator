@@ -124,7 +124,8 @@ class SNP_UAPM_Billing {
 		$api_key      = defined( 'SNP_UAPM_API_KEY' ) ? trim( (string) SNP_UAPM_API_KEY ) : '';
 
 		$common_query = array(
-			'site' => home_url(),
+			'site'   => home_url(),
+			'domain' => wp_parse_url( home_url(), PHP_URL_HOST ),
 		);
 		if ( '' !== $api_key ) {
 			$common_query['api_key'] = $api_key;
@@ -432,6 +433,7 @@ class SNP_UAPM_Billing {
 				'slug'       => $project_slug,
 				'email'      => $email,
 				'site'       => home_url(),
+				'domain'     => wp_parse_url( home_url(), PHP_URL_HOST ),
 			);
 			if ( '' !== $api_key ) {
 				$query_args['api_key'] = $api_key;

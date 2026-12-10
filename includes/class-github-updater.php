@@ -11,13 +11,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SNP_GitHub_Updater {
 
-	const CACHE_KEY = 'snp_github_latest_release';
+	const CACHE_KEY = 'snp_github_latest_release_v204';
 
 	public function __construct() {
 		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_update' ) );
 		add_filter( 'plugins_api', array( $this, 'plugin_info' ), 20, 3 );
 		add_filter( 'upgrader_post_install', array( $this, 'after_install' ), 10, 3 );
-		add_filter( 'http_request_args', array( $this, 'inject_auth_header' ), 10, 2 );
 	}
 
 	/**
@@ -44,17 +43,12 @@ class SNP_GitHub_Updater {
 			}
 		}
 
-		$settings = snp_get_settings();
 		$urls     = self::get_release_urls();
 
 		$headers = array(
 			'Accept'     => 'application/vnd.github+json',
 			'User-Agent' => SNP_PLUGIN_SLUG . '/' . SNP_VERSION,
 		);
-
-		if ( ! empty( $settings['github_token'] ) ) {
-			$headers['Authorization'] = 'Bearer ' . trim( (string) $settings['github_token'] );
-		}
 
 		$response = wp_remote_get(
 			$urls['api_latest'],
@@ -172,16 +166,4 @@ class SNP_GitHub_Updater {
 		return $result;
 	}
 
-	public function inject_auth_header( array $args, string $url ): array {
-		$settings = snp_get_settings();
-		if ( empty( $settings['github_token'] ) ) {
-			return $args;
-		}
-
-		if ( strpos( $url, 'github.com' ) !== false || strpos( $url, 'api.github.com' ) !== false ) {
-			$args['headers']['Authorization'] = 'Bearer ' . trim( (string) $settings['github_token'] );
-		}
-
-		return $args;
-	}
 }
