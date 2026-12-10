@@ -189,6 +189,15 @@ class SNP_Image_Matcher {
 				$subject_hits++;
 			}
 		}
+		$visual_hits = 0;
+		foreach ( (array) ( $article['image_search_terms'] ?? array() ) as $visual_phrase ) {
+			$visual_parts = preg_split( '/[\s,;:()]+/u', mb_strtolower( (string) $visual_phrase, 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
+			foreach ( $visual_parts as $visual_token ) {
+				if ( mb_strlen( $visual_token, 'UTF-8' ) >= 4 && false !== mb_strpos( $meta_text, $visual_token, 0, 'UTF-8' ) ) {
+					$visual_hits++;
+				}
+			}
+		}
 
 		$score = 0;
 
@@ -216,7 +225,7 @@ class SNP_Image_Matcher {
 		// For named subjects (people, places, brands, events), require at least one
 		// distinctive exact-subject token. If the topic has no distinctive token,
 		// require multiple matches against the AI-approved visual description.
-		if ( ! empty( $subject_tokens ) && 0 === $subject_hits ) {
+		if ( ! empty( $subject_tokens ) && 0 === $subject_hits && $visual_hits < 2 ) {
 			return 0;
 		}
 		if ( empty( $subject_tokens ) && $hits < 2 ) {
