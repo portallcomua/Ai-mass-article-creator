@@ -196,11 +196,14 @@ class SNP_Admin_UI {
 
 		$result = SNP_Generator::create_article_post(
 			array(
-				'mode'    => sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) ),
-				'query'   => sanitize_text_field( (string) ( $_POST['query'] ?? '' ) ),
-				'tags'    => sanitize_text_field( (string) ( $_POST['tags'] ?? '' ) ),
-				'address' => sanitize_text_field( (string) ( $_POST['address'] ?? '' ) ),
-				'status'  => sanitize_text_field( (string) ( $_POST['status'] ?? 'draft' ) ),
+				'mode'           => sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) ),
+				'query'          => sanitize_text_field( (string) ( $_POST['query'] ?? '' ) ),
+				'tags'           => sanitize_text_field( (string) ( $_POST['tags'] ?? '' ) ),
+				'address'        => sanitize_text_field( (string) ( $_POST['address'] ?? '' ) ),
+				'status'         => sanitize_text_field( (string) ( $_POST['status'] ?? 'draft' ) ),
+				'auto_comments'  => ! empty( $_POST['auto_comments'] ),
+				'comments_count' => absint( $_POST['comments_count'] ?? 3 ),
+				'comments_style' => sanitize_key( (string) ( $_POST['comments_style'] ?? 'discussion' ) ),
 			)
 		);
 
@@ -220,15 +223,30 @@ class SNP_Admin_UI {
 		}
 		check_ajax_referer( 'snp_generate_comments_nonce', 'nonce' );
 
-		$post_id = absint( $_POST['post_id'] ?? 0 );
-		$count   = max( 1, min( 5, absint( $_POST['count'] ?? 3 ) ) );
-		$style   = sanitize_key( (string) ( $_POST['style'] ?? 'discussion' ) );
+		$post_ids = isset( $_POST['post_ids'] ) && is_array( $_POST['post_ids'] )
+			? array_values( array_unique( array_filter( array_map( 'absint', wp_unslash( $_POST['post_ids'] ) ) ) ) )
+			: array( absint( $_POST['post_id'] ?? 0 ) );
+		$post_ids = array_slice( $post_ids, 0, 200 );
+		$count    = max( 1, min( 5, absint( $_POST['count'] ?? 3 ) ) );
+		$style    = sanitize_key( (string) ( $_POST['style'] ?? 'discussion' ) );
 
-		$result = SNP_Comments::generate_for_post( $post_id, $count, $style );
-		if ( is_wp_error( $result ) ) {
-			wp_send_json_error( array( 'message' => $result->get_error_message() ), 400 );
+		if ( empty( $post_ids ) || ( count( $post_ids ) === 1 && 0 === $post_ids[0] ) ) {
+			wp_send_json_error( array( 'message' => 'Оберіть хоча б одну статтю.' ), 400 );
 		}
-		wp_send_json_success( $result );
+
+		$results = array();
+		foreach ( $post_ids as $post_id ) {
+			$result = SNP_Comments::generate_for_post( (int) $post_id, $count, $style );
+			if ( is_wp_error( $result ) ) {
+				$results[] = array( 'post_id' => (int) $post_id, 'title' => get_the_title( $post_id ), 'error' => $result->get_error_message() );
+			} else {
+				$results[] = $result;
+			}
+		}
+		wp_send_json_success( array(
+			'results' => $results,
+			'total_comments' => array_sum( array_map( function( $item ) { return (int) ( $item['count'] ?? 0 ); }, $results ) ),
+		) );
 	}
 
 	/**
@@ -361,6 +379,26 @@ class SNP_Admin_UI {
 									<small style="color:#64748b; margin-left:8px;">
 										<?php echo $is_uk ? '(Якщо вказано 1 тему, створиться обрана кількість унікальних статей)' : '(Generates N unique variations or 1 per line)'; ?>
 									</small>
+								</td>
+							</tr>
+							<tr>
+								<th><?php echo $is_uk ? 'Коментарі до нових статей' : 'Comments for new articles'; ?></th>
+								<td>
+									<label><input type="checkbox" id="snp-auto-comments" name="auto_comments" value="1" /> <?php echo $is_uk ? 'Автоматично створювати коментарі до кожної нової статті' : 'Automatically generate comments for each new article'; ?></label>
+									<div style="margin-top:8px;">
+										<label><?php echo $is_uk ? 'Кількість' : 'Count'; ?>
+											<input type="number" name="comments_count" min="1" max="5" value="3" style="width:70px;" />
+										</label>
+										<label style="margin-left:12px;"><?php echo $is_uk ? 'Стиль' : 'Style'; ?>
+											<select name="comments_style">
+												<option value="discussion"><?php echo $is_uk ? 'Для обговорення' : 'Discussion'; ?></option>
+												<option value="supportive"><?php echo $is_uk ? 'Доброзичливі' : 'Supportive'; ?></option>
+												<option value="question"><?php echo $is_uk ? 'Із запитаннями' : 'Questions'; ?></option>
+												<option value="neutral"><?php echo $is_uk ? 'Нейтральні' : 'Neutral'; ?></option>
+											</select>
+										</label>
+									</div>
+									<p class="description"><?php echo $is_uk ? 'Для кожної нової статті коментарі генеруються автоматично — вибирати статтю не потрібно.' : 'Comments are generated automatically for every new article; no article selection is needed.'; ?></p>
 								</td>
 							</tr>
 							<tr>
@@ -500,34 +538,35 @@ class SNP_Admin_UI {
 				<?php
 				$comment_posts = get_posts(
 					array(
-						'post_type'      => 'post',
-						'post_status'    => 'publish',
-						'numberposts'    => 60,
-						'orderby'        => 'date',
-						'order'          => 'DESC',
+						'post_type'        => 'post',
+						'post_status'      => 'publish',
+						'numberposts'      => -1,
+						'orderby'          => 'date',
+						'order'            => 'DESC',
 						'suppress_filters' => false,
 					)
 				);
 				?>
-				<div class="card" style="max-width: 900px; padding: 20px; margin-top: 20px;">
-					<h3><?php echo $is_uk ? 'Генерація коментарів до статей' : 'Generate Article Comment Drafts'; ?></h3>
-					<p><?php echo $is_uk ? 'Оберіть опубліковану статтю та створіть змістовні коментарі за допомогою налаштованих AI API.' : 'Choose a published post and create relevant comment drafts using your configured AI APIs.'; ?></p>
-					<p><strong><?php echo $is_uk ? 'Усі коментарі зберігаються зі статусом «Очікує модерації» та позначкою «згенеровано ШІ».' : 'All comments are saved as pending moderation and clearly attributed as AI-generated.'; ?></strong></p>
+				<div class="card" style="max-width: 1000px; padding: 20px; margin-top: 20px;">
+					<h3><?php echo $is_uk ? 'Коментарі до вже створених статей' : 'Comments for Existing Articles'; ?></h3>
+					<p><?php echo $is_uk ? 'Позначте одну, декілька статей або натисніть «Вибрати всі». Для кожної обраної статті буде створено вказану кількість коментарів.' : 'Select one, several, or all published articles. The selected number of comments will be generated for each article.'; ?></p>
+					<p><label><input type="checkbox" id="snp-comments-select-all" /> <strong><?php echo $is_uk ? 'Вибрати всі статті' : 'Select all articles'; ?></strong></label></p>
+					<div style="max-height:360px; overflow:auto; border:1px solid #dcdcde; padding:10px; background:#fff;">
+						<?php if ( empty( $comment_posts ) ) : ?>
+							<p><?php echo $is_uk ? 'Опублікованих статей поки немає.' : 'There are no published articles yet.'; ?></p>
+						<?php else : ?>
+							<?php foreach ( $comment_posts as $comment_post ) : ?>
+								<label style="display:block; padding:5px 0; border-bottom:1px solid #f0f0f1;">
+									<input type="checkbox" class="snp-comments-post-checkbox" name="post_ids[]" value="<?php echo (int) $comment_post->ID; ?>" />
+									<?php echo esc_html( get_the_date( 'd.m.Y', $comment_post ) . ' — ' . $comment_post->post_title ); ?>
+								</label>
+							<?php endforeach; ?>
+						<?php endif; ?>
+					</div>
 					<form id="snp-comments-form">
 						<table class="form-table">
 							<tr>
-								<th><label for="snp-comments-post"><?php echo $is_uk ? 'Стаття' : 'Article'; ?></label></th>
-								<td>
-									<select id="snp-comments-post" name="post_id" class="large-text" required>
-										<option value=""><?php echo $is_uk ? 'Оберіть статтю…' : 'Select an article…'; ?></option>
-										<?php foreach ( $comment_posts as $comment_post ) : ?>
-											<option value="<?php echo (int) $comment_post->ID; ?>"><?php echo esc_html( get_the_date( 'd.m.Y', $comment_post ) . ' — ' . $comment_post->post_title ); ?></option>
-										<?php endforeach; ?>
-									</select>
-								</td>
-							</tr>
-							<tr>
-								<th><label for="snp-comments-count"><?php echo $is_uk ? 'Кількість коментарів' : 'Number of comments'; ?></label></th>
+								<th><label for="snp-comments-count"><?php echo $is_uk ? 'Коментарів до кожної статті' : 'Comments per article'; ?></label></th>
 								<td><input type="number" id="snp-comments-count" name="count" min="1" max="5" value="3" /></td>
 							</tr>
 							<tr>
@@ -542,7 +581,7 @@ class SNP_Admin_UI {
 								</td>
 							</tr>
 						</table>
-						<p><button type="submit" class="button button-primary" id="snp-comments-submit"><?php echo $is_uk ? 'Згенерувати коментарі' : 'Generate comments'; ?></button></p>
+						<p><button type="submit" class="button button-primary" id="snp-comments-submit"><?php echo $is_uk ? 'Згенерувати коментарі для вибраних статей' : 'Generate comments for selected articles'; ?></button></p>
 						<div id="snp-comments-result" aria-live="polite"></div>
 					</form>
 				</div>
@@ -550,44 +589,51 @@ class SNP_Admin_UI {
 				(function(){
 					const form = document.getElementById('snp-comments-form');
 					if (!form) return;
+					const all = document.getElementById('snp-comments-select-all');
+					const checks = Array.from(document.querySelectorAll('.snp-comments-post-checkbox'));
+					if (all) all.addEventListener('change', function(){ checks.forEach(function(box){ box.checked = all.checked; }); });
+					checks.forEach(function(box){ box.addEventListener('change', function(){ if (all) all.checked = checks.length > 0 && checks.every(function(item){ return item.checked; }); }); });
 					form.addEventListener('submit', async function(e){
 						e.preventDefault();
-						const button = document.getElementById('snp-comments-submit');
+						const selected = checks.filter(function(box){ return box.checked; }).map(function(box){ return box.value; });
 						const output = document.getElementById('snp-comments-result');
+						const button = document.getElementById('snp-comments-submit');
+						if (!selected.length) { output.textContent = '<?php echo esc_js( $is_uk ? 'Спочатку виберіть хоча б одну статтю.' : 'Select at least one article first.' ); ?>'; return; }
 						button.disabled = true;
-						output.textContent = '<?php echo esc_js( $is_uk ? 'Генерація…' : 'Generating…' ); ?>';
+						output.textContent = '<?php echo esc_js( $is_uk ? 'Генерація коментарів…' : 'Generating comments…' ); ?>';
 						const data = new FormData(form);
+						selected.forEach(function(id){ data.append('post_ids[]', id); });
 						data.append('action', 'snp_generate_comments');
 						data.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_generate_comments_nonce' ) ); ?>');
 						try {
 							const response = await fetch(ajaxurl, { method: 'POST', body: data });
 							const result = await response.json();
 							output.replaceChildren();
-							if (!result.success) {
-								output.textContent = result.data && result.data.message ? result.data.message : 'Generation failed';
-								output.style.color = '#b91c1c';
-								return;
-							}
-							const heading = document.createElement('p');
-							heading.textContent = '<?php echo esc_js( $is_uk ? 'Створено коментарів: ' : 'Comments created: ' ); ?>' + result.data.count + ' — <?php echo esc_js( $is_uk ? 'усі очікують модерації.' : 'all pending moderation.' ); ?>';
-							output.appendChild(heading);
-							result.data.created.forEach(function(item){
-								const paragraph = document.createElement('p');
-								paragraph.textContent = item.content;
-								paragraph.style.cssText = 'padding:10px;background:#f6f7f7;border-left:3px solid #2271b1;';
-								output.appendChild(paragraph);
+							if (!result.success) { output.textContent = result.data && result.data.message ? result.data.message : 'Generation failed'; return; }
+							const summary = document.createElement('p');
+							summary.textContent = '<?php echo esc_js( $is_uk ? 'Створено коментарів: ' : 'Comments created: ' ); ?>' + result.data.total_comments;
+							output.appendChild(summary);
+							result.data.results.forEach(function(item){
+								const block = document.createElement('div');
+								block.style.cssText = 'padding:10px;margin:10px 0;background:#f6f7f7;border-left:3px solid ' + (item.error ? '#b91c1c' : '#2271b1') + ';';
+								const title = document.createElement('strong');
+								title.textContent = item.title || ('#' + item.post_id);
+								block.appendChild(title);
+								if (item.error) {
+									const err = document.createElement('p'); err.textContent = item.error; block.appendChild(err);
+								} else {
+									const count = document.createElement('p'); count.textContent = item.count + ' <?php echo esc_js( $is_uk ? 'коментарів — очікують модерації' : 'comments — pending moderation' ); ?>'; block.appendChild(count);
+									item.created.forEach(function(comment){ const p = document.createElement('p'); p.textContent = comment.content; block.appendChild(p); });
+								}
+								output.appendChild(block);
 							});
 							const link = document.createElement('a');
 							link.href = '<?php echo esc_js( admin_url( 'edit-comments.php?comment_status=moderated' ) ); ?>';
 							link.textContent = '<?php echo esc_js( $is_uk ? 'Перейти до модерації коментарів' : 'Open comment moderation' ); ?>';
 							output.appendChild(link);
-							output.style.color = '';
 						} catch (error) {
 							output.textContent = '<?php echo esc_js( $is_uk ? 'Помилка з’єднання. Спробуйте ще раз.' : 'Connection error. Please try again.' ); ?>';
-							output.style.color = '#b91c1c';
-						} finally {
-							button.disabled = false;
-						}
+						} finally { button.disabled = false; }
 					});
 				})();
 				</script>
