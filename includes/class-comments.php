@@ -1,6 +1,6 @@
 <?php
 /**
- * AI-assisted comment drafting for published posts.
+ * AI-assisted comment drafting for existing and newly generated posts.
  *
  * @package Ai_Mass_Article_Creator
  */
@@ -14,15 +14,15 @@ class SNP_Comments {
 	/**
 	 * Generate clearly attributed AI comment drafts and save them as pending.
 	 *
-	 * @param int    $post_id Published post ID.
+	 * @param int    $post_id Existing or newly generated post ID.
 	 * @param int    $count   Number of comment drafts.
 	 * @param string $style   Requested discussion style.
 	 * @return array|WP_Error
 	 */
 	public static function generate_for_post( int $post_id, int $count = 3, string $style = 'discussion' ) {
 		$post = get_post( $post_id );
-		if ( ! $post || 'post' !== $post->post_type || 'publish' !== $post->post_status ) {
-			return new WP_Error( 'snp_comments_invalid_post', 'Оберіть опубліковану статтю.' );
+		if ( ! $post || 'post' !== $post->post_type || ! in_array( $post->post_status, array( 'publish', 'draft', 'pending', 'future', 'private' ), true ) ) {
+			return new WP_Error( 'snp_comments_invalid_post', 'Стаття не знайдена або має непідтримуваний статус.' );
 		}
 
 		if ( ! SNP_UAPM_Billing::can_generate_article() ) {
