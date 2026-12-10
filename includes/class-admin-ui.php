@@ -511,7 +511,7 @@ class SNP_Admin_UI {
 									const openUrl = d.view_url || d.edit_url;
 									if (openUrl) createdViewUrls.push(openUrl);
 									listHtml.push(
-										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · Унікальність: ' + d.uniqueness_score + '% · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
+										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · Унікальність: ' + d.uniqueness_score + '% · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
 									);
 								}
 							} catch (err) {
