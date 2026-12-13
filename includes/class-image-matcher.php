@@ -36,10 +36,11 @@ class SNP_Image_Matcher {
 	 * @param int   $post_id Target WP post ID for attachment parenting.
 	 * @return array ['featured_id' => int, 'gallery_ids' => int[], 'rejected_count' => int, 'accepted_log' => array]
 	 */
-	public static function attach_relevant_media( array $context, array $article, int $post_id ): array {
+	public static function attach_relevant_media( array $context, array $article, int $post_id, int $additional_images = 2 ): array {
 		$settings      = snp_get_settings();
 		$min_relevance = max( 50, min( 95, (int) $settings['image_min_relevance'] ) );
-		$max_images    = max( 3, min( 12, (int) $settings['gallery_max_images'] + 1 ) );
+		$additional_images = max( 0, min( 10, $additional_images ) );
+		$max_images        = $additional_images + 1;
 
 		$candidates = array();
 
