@@ -42,6 +42,8 @@ class SNP_Generator {
 		$auto_comments  = ! empty( $input['auto_comments'] );
 		$comments_count = max( 1, min( 5, absint( $input['comments_count'] ?? 3 ) ) );
 		$comments_style = sanitize_key( (string) ( $input['comments_style'] ?? 'discussion' ) );
+		$category_id      = absint( $input['category_id'] ?? 0 );
+		$additional_images = max( 0, min( 10, absint( $input['additional_images'] ?? 2 ) ) );
 
 		if ( '' === $query ) {
 			return new WP_Error(
@@ -75,6 +77,7 @@ class SNP_Generator {
 				'post_content' => '',
 				'post_status'  => $status,
 				'post_type'    => 'post',
+				'post_category' => $category_id > 0 && term_exists( $category_id, 'category' ) ? array( $category_id ) : array(),
 			),
 			true
 		);
@@ -92,7 +95,7 @@ class SNP_Generator {
 		}
 
 		// 5. Strict 100%-relevance image search, scoring, sideloading (1 Featured + 2..N Gallery).
-		$media = SNP_Image_Matcher::attach_relevant_media( $context, $article, $post_id );
+		$media = SNP_Image_Matcher::attach_relevant_media( $context, $article, $post_id, $additional_images );
 
 		// 6. Auto-detect Elementor / Gutenberg / Classic Editor & format post + editable gallery.
 		$formatted = SNP_Editor_Adapter::format_post_payload( $article, $media['gallery_ids'], $lang );
