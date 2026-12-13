@@ -197,6 +197,8 @@ class SNP_Admin_UI {
 		$result = SNP_Generator::create_article_post(
 			array(
 				'mode'           => sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) ),
+				'category_id'    => absint( $_POST['category_id'] ?? 0 ),
+				'additional_images' => max( 0, min( 10, absint( $_POST['additional_images'] ?? 2 ) ) ),
 				'query'          => sanitize_text_field( (string) ( $_POST['query'] ?? '' ) ),
 				'tags'           => sanitize_text_field( (string) ( $_POST['tags'] ?? '' ) ),
 				'address'        => sanitize_text_field( (string) ( $_POST['address'] ?? '' ) ),
@@ -367,6 +369,25 @@ class SNP_Admin_UI {
 								<th><label for="snp-address"><?php echo $is_uk ? 'Адреса, місто або країна' : 'Full Address, City, or Country'; ?></label></th>
 								<td>
 									<input type="text" id="snp-address" name="address" class="regular-text" placeholder="<?php echo $is_uk ? 'Україна або м. Сквира, Київська область' : 'Ukraine or Kyiv, Ukraine'; ?>" />
+								</td>
+							</tr>
+							<tr>
+								<th><label for="snp-category"><?php echo $is_uk ? 'Категорія статей' : 'Article Category'; ?></label></th>
+								<td>
+									<select id="snp-category" name="category_id" class="regular-text">
+										<option value="0"><?php echo $is_uk ? 'Без категорії (за замовчуванням)' : 'Default category'; ?></option>
+										<?php foreach ( get_categories( array( 'hide_empty' => false, 'taxonomy' => 'category' ) ) as $category ) : ?>
+											<option value="<?php echo esc_attr( $category->term_id ); ?>"><?php echo esc_html( $category->name ); ?></option>
+										<?php endforeach; ?>
+									</select>
+									<p class="description"><?php echo $is_uk ? 'Усі створені статті буде додано до вибраної категорії.' : 'All generated articles will be assigned to this category.'; ?></p>
+								</td>
+							</tr>
+							<tr>
+								<th><label for="snp-additional-images"><?php echo $is_uk ? 'Додаткові фото в статті' : 'Additional in-article photos'; ?></label></th>
+								<td>
+									<input type="number" id="snp-additional-images" name="additional_images" min="0" max="10" value="2" style="width:90px;" />
+									<p class="description"><?php echo $is_uk ? 'Кількість фото всередині статті. Головне (мініатюра) зображення додається окремо. Можна вибрати від 0 до 10.' : 'Images inside the article. The featured image is separate. Choose 0 to 10.'; ?></p>
 								</td>
 							</tr>
 							<tr>
