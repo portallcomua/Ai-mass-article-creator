@@ -425,68 +425,92 @@ class SNP_UAPM_Billing {
 			$message = 'PRO-версія активна.';
 		}
 
-		// 3. Query remote UA Project Manager PayBox status silently by site / admin email.
-		if ( ! $is_pro ) {
-			$query_args = array(
-				'service'    => $service_id,
-				'service_id' => $service_id,
-				'slug'       => $project_slug,
-				'email'      => $email,
-				'site'       => home_url(),
-				'domain'     => wp_parse_url( home_url(), PHP_URL_HOST ),
-			);
-			if ( '' !== $api_key ) {
-				$query_args['api_key'] = $api_key;
-			}
+		// 3. Query PayBox by canonical project slug and normalized site domain.
+		// PayBox's /status endpoint resolves the service from the "service" parameter.
+		$remote_checked = false;
+		$check_error    = '';
+		$http_code      = 0;
+		$environment    = $is_pro ? 'uapm_local' : '';
+		$expires        = 0;
+		$days_left      = 0;
+		$query_args     = array(
+			'service'    => $project_slug,
+			'service_id' => $service_id,
+			'email'      => $email,
+			'site'       => home_url(),
+			'domain'     => wp_parse_url( home_url(), PHP_URL_HOST ),
+		);
+		if ( '' !== $api_key ) {
+			$query_args['api_key'] = $api_key;
+		}
 
-			$res = wp_remote_get(
-				add_query_arg( $query_args, $base_url . '/wp-json/upb/v1/status' ),
-				array( 'timeout' => 10 )
-			);
+		$res = wp_remote_get(
+			add_query_arg( $query_args, $base_url . '/wp-json/upb/v1/status' ),
+			array(
+				'timeout' => 15,
+				'headers' => array( 'Accept' => 'application/json' ),
+			)
+		);
 
-			if ( ! is_wp_error( $res ) && 200 === wp_remote_retrieve_response_code( $res ) ) {
-				$body = json_decode( wp_remote_retrieve_body( $res ), true );
-				if ( is_array( $body ) && ( ! empty( $body['premium'] ) || ! empty( $body['valid'] ) || ( isset( $body['state'] ) && 'pro' === $body['state'] ) ) ) {
-					$is_pro  = true;
-					$plan    = 'pro';
-					$message = 'PRO-версія активна.';
+		if ( is_wp_error( $res ) ) {
+			$check_error = $res->get_error_message();
+		} else {
+			$http_code = (int) wp_remote_retrieve_response_code( $res );
+			$body      = json_decode( wp_remote_retrieve_body( $res ), true );
+			if ( 200 === $http_code && is_array( $body ) && ( array_key_exists( 'premium', $body ) || array_key_exists( 'valid', $body ) || isset( $body['state'] ) ) ) {
+				$remote_checked = true;
+				$remote_pro     = ! empty( $body['premium'] )
+					|| ! empty( $body['valid'] )
+					|| in_array( (string) ( $body['state'] ?? '' ), array( 'pro', 'active', 'unlimited' ), true );
+
+				if ( $remote_pro ) {
+					$is_pro      = true;
+					$plan        = 'pro';
+					$environment = sanitize_key( (string) ( $body['environment'] ?? 'production' ) );
+					$expires     = absint( $body['expires'] ?? 0 );
+					$days_left   = (int) ( $body['days_left'] ?? 0 );
+					$message     = ( 'whitelist' === $environment )
+						? 'PRO активовано через білий список PayBox.'
+						: 'PRO-версія активна.';
+				} elseif ( ! $is_pro ) {
+					$plan        = 'free_trial';
+					$environment = '';
+					$message     = sanitize_text_field( (string) ( $body['message'] ?? 'PayBox підтвердив: PRO для цього домену не активовано.' ) );
 				}
+			} else {
+				$check_error = ( 200 === $http_code )
+					? 'PayBox повернув неочікувану відповідь.'
+					: sprintf( 'PayBox HTTP %d', $http_code );
 			}
 		}
 
+		// A temporary PayBox/network failure must never downgrade a previously confirmed PRO site.
+		$previous = get_option( self::CACHE_LICENSE_OPTION, array() );
+		if ( ! $remote_checked && ! $is_pro && is_array( $previous ) && ! empty( $previous['active_pro'] ) ) {
+			$is_pro      = true;
+			$plan        = 'pro';
+			$environment = (string) ( $previous['environment'] ?? 'production' );
+			$expires     = absint( $previous['expires'] ?? 0 );
+			$days_left   = (int) ( $previous['days_left'] ?? 0 );
+			$message     = (string) ( $previous['message'] ?? 'Раніше підтверджений PRO доступ збережено.' );
+		}
+
 		$state = array(
-			'active_pro' => $is_pro,
-			'plan'       => $plan,
-			'synced_at'  => current_time( 'mysql' ),
-			'message'    => $message,
+			'active_pro'    => $is_pro,
+			'plan'          => $is_pro ? 'pro' : $plan,
+			'synced_at'     => current_time( 'mysql' ),
+			'message'       => $message,
+			'source'        => $environment,
+			'environment'   => $environment,
+			'expires'       => $expires,
+			'days_left'     => $days_left,
+			'remote_checked'=> $remote_checked,
+			'http_code'     => $http_code,
+			'check_error'   => $check_error,
 		);
 
 		update_option( self::CACHE_LICENSE_OPTION, $state );
 		return $state;
-	}
-
-	/**
-	 * Check whether Pro plan is active.
-	 */
-	public static function is_pro_active(): bool {
-		$cached = get_option( self::CACHE_LICENSE_OPTION, array() );
-		return ! empty( $cached['active_pro'] );
-	}
-
-	/**
-	 * Return current license summary.
-	 */
-	public static function get_license_summary(): array {
-		$cached = get_option( self::CACHE_LICENSE_OPTION, null );
-		if ( ! is_array( $cached ) ) {
-			return array(
-				'active_pro' => false,
-				'plan'       => 'free_trial',
-				'synced_at'  => '',
-				'message'    => '',
-			);
-		}
-		return $cached;
 	}
 
 	/**
