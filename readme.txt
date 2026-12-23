@@ -4,7 +4,7 @@ Tags: ai writer, content rewriter, gallery, elementor, ua project manager
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP:      8.0
-Stable tag: 2.0.5
+Stable tag: 2.0.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,16 @@ Ai mass article creator автоматизує створення редакці
 * Підтримка всіх популярних платних і безкоштовних API (працюють виключно при заповненому полі ключа).
 
 == Changelog ==
+
+= 2.0.7 =
+* Fixed immediate PayBox domain-whitelist activation: refresh license status when the plugin dashboard opens and added a manual PRO/whitelist verification button.
+* Resolve PayBox status by the canonical project slug and recognize active/unlimited license states.
+* Preserve a previously confirmed PRO activation during temporary PayBox/network failures.
+* Improved GitHub release metadata cache refresh.
+
+= 2.0.6 =
+* Improved PayBox domain-status request compatibility and release packaging.
+
 
 = 2.0.5 =
 * Added varied Ukrainian display names and surnames for generated comment authors.
