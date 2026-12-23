@@ -108,6 +108,9 @@ class SNP_GitHub_Updater {
 		}
 
 		if ( version_compare( SNP_VERSION, $release['version'], '<' ) ) {
+			if ( isset( $transient->no_update[ SNP_PLUGIN_BASENAME ] ) ) {
+				unset( $transient->no_update[ SNP_PLUGIN_BASENAME ] );
+			}
 			$plugin_obj              = new stdClass();
 			$plugin_obj->slug        = SNP_PLUGIN_SLUG;
 			$plugin_obj->plugin      = SNP_PLUGIN_BASENAME;
@@ -117,7 +120,12 @@ class SNP_GitHub_Updater {
 			$plugin_obj->tested      = '6.8';
 			$plugin_obj->requires    = '6.0';
 
+			if ( ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
+				$transient->response = array();
+			}
 			$transient->response[ SNP_PLUGIN_BASENAME ] = $plugin_obj;
+		} elseif ( isset( $transient->response[ SNP_PLUGIN_BASENAME ] ) ) {
+			unset( $transient->response[ SNP_PLUGIN_BASENAME ] );
 		}
 
 		return $transient;
