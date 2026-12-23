@@ -484,6 +484,10 @@ class SNP_UAPM_Billing {
 			}
 		}
 
+		if ( ! $remote_checked && ! $is_pro && '' !== $check_error ) {
+			$message = 'Не вдалося перевірити статус PayBox: ' . $check_error;
+		}
+
 		// A temporary PayBox/network failure must never downgrade a previously confirmed PRO site.
 		$previous = get_option( self::CACHE_LICENSE_OPTION, array() );
 		if ( ! $remote_checked && ! $is_pro && is_array( $previous ) && ! empty( $previous['active_pro'] ) ) {
