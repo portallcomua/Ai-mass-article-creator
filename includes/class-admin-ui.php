@@ -25,6 +25,7 @@ class SNP_Admin_UI {
 		add_action( 'wp_ajax_snp_generate_article', array( $this, 'handle_ajax_generate' ) );
 		add_action( 'wp_ajax_snp_generate_comments', array( $this, 'handle_ajax_generate_comments' ) );
 		add_action( 'wp_ajax_snp_verify_api_key', array( $this, 'handle_ajax_verify_api_key' ) );
+		add_action( 'wp_ajax_snp_check_pro_status', array( $this, 'handle_ajax_check_pro_status' ) );
 	}
 
 	public function register_menu(): void {
@@ -268,7 +269,21 @@ class SNP_Admin_UI {
 		wp_send_json_success( $result );
 	}
 
+	/**
+	 * Force an immediate PayBox / whitelist verification from the plugin dashboard.
+	 */
+	public function handle_ajax_check_pro_status(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
+		}
+		check_ajax_referer( 'snp_check_pro_status_nonce', 'nonce' );
+		$state = SNP_UAPM_Billing::sync_license_now();
+		wp_send_json_success( $state );
+	}
+
 	public function render_page(): void {
+		// Refresh PayBox status every time the plugin dashboard is opened so whitelist access is immediate.
+		SNP_UAPM_Billing::sync_license_now();
 		$lang     = snp_get_site_output_language();
 		$is_uk    = ( 'uk' === $lang );
 		$tab      = isset( $_GET['tab'] ) ? sanitize_key( (string) $_GET['tab'] ) : 'generator';
@@ -296,6 +311,29 @@ class SNP_Admin_UI {
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( SNP_PLUGIN_NAME ); ?> — v<?php echo esc_html( SNP_VERSION ); ?></h1>
+			<p style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+				<button type="button" class="button button-secondary" id="snp-check-pro-status"><?php echo $is_uk ? 'Перевірити PRO / білий список PayBox' : 'Verify PRO / PayBox whitelist'; ?></button>
+				<span id="snp-check-pro-result" role="status" aria-live="polite"></span>
+			</p>
+			<script>
+			(function(){
+				var btn=document.getElementById('snp-check-pro-status');
+				var out=document.getElementById('snp-check-pro-result');
+				if(!btn||!out)return;
+				btn.addEventListener('click',async function(){
+					btn.disabled=true; out.textContent='<?php echo esc_js( $is_uk ? 'Перевіряю домен у PayBox…' : 'Checking domain with PayBox…' ); ?>';
+					var fd=new FormData(); fd.append('action','snp_check_pro_status'); fd.append('nonce','<?php echo esc_js( wp_create_nonce( 'snp_check_pro_status_nonce' ) ); ?>');
+					try{
+						var response=await fetch(ajaxurl,{method:'POST',credentials:'same-origin',body:fd});
+						var json=await response.json(); var state=json&&json.data?json.data:{};
+						if(!response.ok||!json.success) throw new Error(state.message||'PayBox check failed');
+						out.style.color=state.active_pro?'#047857':'#b91c1c';
+						out.textContent=state.message||(state.active_pro?'PRO active':'PRO inactive');
+						window.location.reload();
+					}catch(error){out.style.color='#b91c1c';out.textContent=error.message||'Connection error';btn.disabled=false;}
+				});
+			})();
+			</script>
 			<?php if ( $is_pro ) : ?>
 				<p><span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:4px;padding:6px 10px;font-weight:700;">PRO <?php echo $is_uk ? 'активовано — без обмежень' : 'activated — unlimited access'; ?></span></p>
 			<?php else : ?>
