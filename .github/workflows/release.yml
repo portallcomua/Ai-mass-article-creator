@@ -29,7 +29,9 @@ jobs:
 
       - name: Read plugin version
         id: version
-        run: echo "version=$(sed -n 's/^[[:space:]]*\\* Version:[[:space:]]*//p' Ai-mass-article-creator.php | head -n1 | tr -d '\\r')" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(grep -m1 'Version:' Ai-mass-article-creator.php | cut -d ':' -f 2 | xargs)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Package clean WordPress plugin archive
         run: |
