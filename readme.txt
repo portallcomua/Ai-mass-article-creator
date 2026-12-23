@@ -4,7 +4,7 @@ Tags: ai writer, content rewriter, gallery, elementor, ua project manager
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP:      8.0
-Stable tag: 2.0.7
+Stable tag: 2.0.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,12 @@ Ai mass article creator автоматизує створення редакці
 * Підтримка всіх популярних платних і безкоштовних API (працюють виключно при заповненому полі ключа).
 
 == Changelog ==
+
+= 2.0.8 =
+* Fixed fatal errors caused by missing Pro-status methods used during activation, article generation, and dashboard rendering.
+* Treats non-expiring PayBox whitelist access as active and correctly rejects expired Pro licenses.
+* Avoids manually reactivating the plugin from the upgrader post-install hook; WordPress core restores active plugins after updates.
+* Refreshes the updater metadata cache key for the new release.
 
 = 2.0.7 =
 * Fixed immediate PayBox domain-whitelist activation: refresh license status when the plugin dashboard opens and added a manual PRO/whitelist verification button.

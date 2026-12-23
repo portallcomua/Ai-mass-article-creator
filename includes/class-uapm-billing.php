@@ -105,6 +105,50 @@ class SNP_UAPM_Billing {
 	}
 
 	/**
+	 * Check whether a confirmed Pro license is currently active.
+	 *
+	 * An expires value of 0 means no fixed expiry (for example, an active
+	 * PayBox whitelist entry). Expired licenses are never treated as Pro.
+	 */
+	public static function is_pro_active(): bool {
+		$state = get_option( self::CACHE_LICENSE_OPTION, array() );
+		if ( ! is_array( $state ) || empty( $state['active_pro'] ) ) {
+			return false;
+		}
+
+		$expires = absint( $state['expires'] ?? 0 );
+		return 0 === $expires || $expires > time();
+	}
+
+	/**
+	 * Return a normalized license state for the admin dashboard.
+	 */
+	public static function get_license_summary(): array {
+		$state = get_option( self::CACHE_LICENSE_OPTION, array() );
+		if ( ! is_array( $state ) ) {
+			$state = array();
+		}
+
+		$active_pro = self::is_pro_active();
+		return wp_parse_args(
+			$state,
+			array(
+				'active_pro'     => $active_pro,
+				'plan'           => $active_pro ? 'pro' : 'free_trial',
+				'synced_at'      => '',
+				'message'        => '',
+				'source'         => '',
+				'environment'    => '',
+				'expires'        => 0,
+				'days_left'      => 0,
+				'remote_checked' => false,
+				'http_code'      => 0,
+				'check_error'    => '',
+			)
+		) + array( 'active_pro' => $active_pro );
+	}
+
+	/**
 	 * Fetch Pro pricing & direct Freemius checkout URL from PayBox / Freemius.
 	 *
 	 * @param bool $force Bypass transient cache.

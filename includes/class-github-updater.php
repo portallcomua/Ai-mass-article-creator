@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SNP_GitHub_Updater {
 
-	const CACHE_KEY = 'snp_github_latest_release_v207';
+	const CACHE_KEY = 'snp_github_latest_release_v208';
 
 	public function __construct() {
 		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_update' ) );
@@ -170,7 +170,8 @@ class SNP_GitHub_Updater {
 			$result['destination'] = $proper_destination;
 		}
 
-		activate_plugin( SNP_PLUGIN_BASENAME );
+		// WordPress core restores the active plugin after an update. Do not call
+		// activate_plugin() here: doing so can run activation code mid-upgrade.
 		return $result;
 	}
 
