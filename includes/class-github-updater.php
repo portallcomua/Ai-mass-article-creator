@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SNP_GitHub_Updater {
 
-	const CACHE_KEY = 'snp_github_latest_release_v205';
+	const CACHE_KEY = 'snp_github_latest_release_v207';
 
 	public function __construct() {
 		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_update' ) );
@@ -93,7 +93,7 @@ class SNP_GitHub_Updater {
 			'published_at' => ! empty( $data['published_at'] ) ? (string) $data['published_at'] : '',
 		);
 
-		set_transient( self::CACHE_KEY, $release, 6 * HOUR_IN_SECONDS );
+		set_transient( self::CACHE_KEY, $release, 30 * MINUTE_IN_SECONDS );
 		return $release;
 	}
 
