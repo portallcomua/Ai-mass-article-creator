@@ -638,7 +638,7 @@ class SNP_Admin_UI {
 									const openUrl = d.view_url || d.edit_url;
 									if (openUrl) createdViewUrls.push(openUrl);
 									listHtml.push(
-										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · Унікальність щодо джерел: ' + d.uniqueness_score + '% · Схожість із сайтом: ' + (d.site_uniqueness_score || 0) + '% · SEO: ' + (d.seo_score || 0) + '/100 · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
+										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · ' + (d.source_check_available ? ('Унікальність щодо джерел: ' + d.uniqueness_score + '%') : 'Перевірка за зовнішніми джерелами: немає даних') + ' · Унікальність щодо матеріалів сайту: ' + (d.site_uniqueness_score || 0) + '% · SEO: ' + (d.seo_score || 0) + '/100 · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
 									);
 								}
 							} catch (err) {
