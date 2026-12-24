@@ -128,6 +128,7 @@ class SNP_Generator {
 			'editor_used'      => $formatted['editor_used'],
 			'uniqueness_score' => $article['uniqueness_score'],
 			'seo_score'        => $seo_report['score'] ?? 0,
+			'site_uniqueness_score' => $seo_report['site_uniqueness_score'] ?? 0,
 			'quality_report'   => $seo_report,
 			'rewrite_passes'   => $article['rewrite_passes'],
 			'provider_used'    => $article['provider_used'],
