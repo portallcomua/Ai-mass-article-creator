@@ -118,14 +118,14 @@ class SNP_Rewriter {
 			? 'Write 100% in natural, rich journalistic Ukrainian (українською мовою). Avoid AI clichés like "У сучасному світі", "Варто зазначити", "Підсумовуючи вищесказане".'
 			: 'Write 100% in crisp, natural journalistic English. Avoid AI clichés like "In today\'s fast-paced world", "It is worth noting", "In conclusion".';
 
-		$system = 'You are a senior magazine editor and anti-plagiarism rewriter. ' . $lang_rule . ' Rebuild every concept from scratch with fresh sentence structures, active verbs, and authentic editorial flow. Return valid JSON only.';
+		$system = 'You are a senior investigative magazine editor and anti-plagiarism rewriter. ' . $lang_rule . ' Rebuild every concept from scratch with fresh sentence structures, active verbs, and authentic editorial flow. Return valid JSON only. Never invent facts, dates, quotes, awards, financial figures or causal claims. Distinguish verified facts from uncertainty. Avoid generic filler and repetitive AI-style introductions.';
 
 		$facts_list = ! empty( $analysis['facts'] ) && is_array( $analysis['facts'] )
 			? implode( "\n- ", $analysis['facts'] )
 			: $context['query'];
 
 		$prompt = sprintf(
-			"Create a deeply original, structured editorial article.\nMode: %s\nTopic/Company: %s\nVerified Industry: %s\nLocation: %s\nTags: %s\n\nVerified Facts (rewrite completely in your own words, never copy phrasing):\n- %s\n\nReturn JSON with exact keys:\n{\n  \"title\": \"Compelling SEO-friendly headline\",\n  \"excerpt\": \"2-sentence editorial summary\",\n  \"sections\": [\n    {\"heading\": \"Section heading\", \"paragraphs\": [\"Paragraph 1\", \"Paragraph 2\"]}\n  ]\n}\nProduce 4–5 rich sections (700–1000 words total).",
+			"Create a deeply original, structured editorial article.\nMode: %s\nEXACT ARTICLE SUBJECT (must appear by proper name in the title and introduction): %s\nVerified Industry: %s\nLocation: %s\nTags: %s\n\nEditorial requirements: write about this exact person, company or clearly defined subject, not about the topic category in general. The title must identify the subject and promise a specific angle. Do not use generic headline formulas such as from dream to empire or stories that changed the world. Use a distinct narrative angle grounded in the supplied facts: origin, turning point, business model, product innovation, leadership decisions, setbacks, market expansion or measurable impact. Do not pad the article with broad statements. Do not repeat the same idea across sections. Include useful entity-specific details, chronology and context. If the source material does not support a claim, omit it or explicitly qualify it.\n\nVerified Facts (rewrite completely in your own words, never copy phrasing):\n- %s\n\nReturn JSON with exact keys:\n{\n  \"title\": \"Compelling SEO-friendly headline\",\n  \"excerpt\": \"2-sentence editorial summary\",\n  \"sections\": [\n    {\"heading\": \"Section heading\", \"paragraphs\": [\"Paragraph 1\", \"Paragraph 2\"]}\n  ]\n}\nProduce 4–5 rich sections (700–1000 words total).",
 			$context['mode'],
 			$context['query'],
 			$analysis['verified_industry'] ?? '',
