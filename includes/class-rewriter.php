@@ -66,6 +66,7 @@ class SNP_Rewriter {
 			'sections'            => $article_data['sections'],
 			'plain_text'          => $article_data['plain_text'],
 			'uniqueness_score'    => $uniqueness,
+			'source_check_available' => ( '' !== trim( $source_blob ) ),
 			'rewrite_passes'      => $passes,
 			'provider_used'       => $draft_res['provider'],
 			'verified_industry'   => $analysis['verified_industry'] ?? '',
