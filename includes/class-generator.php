@@ -127,6 +127,7 @@ class SNP_Generator {
 			'plan'             => $is_pro ? 'pro' : 'free_trial',
 			'editor_used'      => $formatted['editor_used'],
 			'uniqueness_score' => $article['uniqueness_score'],
+			'source_check_available' => $article['source_check_available'] ?? false,
 			'seo_score'        => $seo_report['score'] ?? 0,
 			'site_uniqueness_score' => $seo_report['site_uniqueness_score'] ?? 0,
 			'quality_report'   => $seo_report,
