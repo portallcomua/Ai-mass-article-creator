@@ -4,7 +4,7 @@ Tags: ai writer, content rewriter, gallery, elementor, ua project manager
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP:      8.0
-Stable tag: 2.0.8
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,16 @@ Ai mass article creator автоматизує створення редакці
 * Підтримка всіх популярних платних і безкоштовних API (працюють виключно при заповненому полі ключа).
 
 == Changelog ==
+
+= 2.1.0 =
+* Added automatic topic expansion: a broad topic can first be converted into a list of distinct, real people or companies; manually supplied multi-line lists remain unchanged.
+* Improved editorial prompts to require the exact named subject in the headline and introduction, specific narrative angles, entity-level details, and factual restraint instead of generic success-story filler.
+* Added Rank Math-compatible SEO title, meta description and focus keyword metadata.
+* Added Article Schema.org JSON-LD when Rank Math/Yoast is not already providing structured data.
+* Added contextual internal links to relevant published articles where the title naturally appears in the generated text.
+* Added an editorial SEO quality checklist and an on-site 4-gram similarity estimate, shown with the source-text uniqueness estimate.
+* Kept UAPM PayBox service ID 14, project key, PRO whitelist flow, and GitHub Releases updater; refreshed updater cache key.
+
 
 = 2.0.8 =
 * Fixed fatal errors caused by missing Pro-status methods used during activation, article generation, and dashboard rendering.
