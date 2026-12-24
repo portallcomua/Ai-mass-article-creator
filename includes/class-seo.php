@@ -57,8 +57,10 @@ class SNP_SEO {
 			'images'      => ( has_post_thumbnail( $post_id ) ),
 		);
 		$passed = count( array_filter( $checks ) );
+		$site_uniqueness = self::site_uniqueness_score( $post_id, $plain );
 		$report = array(
 			'score' => (int) round( 100 * $passed / count( $checks ) ),
+			'site_uniqueness_score' => $site_uniqueness,
 			'word_count' => $word_count,
 			'heading_count' => $h2,
 			'internal_links' => $links,
@@ -98,10 +100,43 @@ class SNP_SEO {
 	}
 
 	/**
+	 * Compare the new article with recent site content using 4-word shingles.
+	 * This is an internal similarity estimate, not an Internet-wide plagiarism check.
+	 */
+	private static function site_uniqueness_score( int $post_id, string $content ): float {
+		$words = preg_split( '/\\s+/u', mb_strtolower( preg_replace( '/[^\\p{L}\\p{N}\\s]+/u', ' ', wp_strip_all_tags( $content ) ), 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
+		if ( ! is_array( $words ) || count( $words ) < 4 ) { return 0.0; }
+		$article_grams = array();
+		for ( $i = 0; $i <= count( $words ) - 4; $i++ ) { $article_grams[] = implode( ' ', array_slice( $words, $i, 4 ) ); }
+		$article_grams = array_unique( $article_grams );
+		if ( empty( $article_grams ) ) { return 0.0; }
+		$lookup = array_fill_keys( $article_grams, true );
+		$posts = get_posts( array(
+			'post_type' => 'post', 'post_status' => array( 'publish', 'draft', 'pending' ),
+			'numberposts' => 40, 'exclude' => array( $post_id ), 'fields' => 'ids',
+			'orderby' => 'date', 'order' => 'DESC', 'suppress_filters' => false,
+		) );
+		$max_overlap = 0.0;
+		foreach ( $posts as $other_id ) {
+			$other = preg_split( '/\\s+/u', mb_strtolower( preg_replace( '/[^\\p{L}\\p{N}\\s]+/u', ' ', wp_strip_all_tags( get_post_field( 'post_content', $other_id ) ) ), 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
+			if ( ! is_array( $other ) || count( $other ) < 4 ) { continue; }
+			$grams = array();
+			for ( $i = 0; $i <= count( $other ) - 4; $i++ ) { $grams[] = implode( ' ', array_slice( $other, $i, 4 ) ); }
+			$grams = array_unique( $grams );
+			if ( empty( $grams ) ) { continue; }
+			$matches = 0;
+			foreach ( $grams as $gram ) { if ( isset( $lookup[ $gram ] ) ) { $matches++; } }
+			$overlap = $matches / count( $grams );
+			$max_overlap = max( $max_overlap, $overlap );
+		}
+		return round( max( 0, min( 100, ( 1 - $max_overlap ) * 100 ) ), 1 );
+	}
+
+	/**
 	 * Emit Article JSON-LD only when Rank Math/Yoast are not already providing schema.
 	 */
 	public function output_article_schema(): void {
-		if ( ! is_singular( 'post' ) || is_admin() || class_exists( '\\RankMath\\' ) || defined( 'WPSEO_VERSION' ) ) { return; }
+		if ( ! is_singular( 'post' ) || is_admin() || defined( 'RANK_MATH_VERSION' ) || class_exists( '\\RankMath\\Helper' ) || defined( 'WPSEO_VERSION' ) ) { return; }
 		$post_id = get_queried_object_id();
 		if ( ! get_post_meta( $post_id, '_snp_schema_type', true ) ) { return; }
 		$post = get_post( $post_id );
