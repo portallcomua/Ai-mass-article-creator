@@ -111,6 +111,8 @@ class SNP_Generator {
 			update_post_meta( $post_id, $meta_key, $meta_value );
 		}
 
+		$seo_report = SNP_SEO::apply( (int) $post_id, $article, $context );
+
 		$comments_result = null;
 		if ( $auto_comments ) {
 			$comments_result = SNP_Comments::generate_for_post( (int) $post_id, $comments_count, $comments_style );
@@ -125,6 +127,8 @@ class SNP_Generator {
 			'plan'             => $is_pro ? 'pro' : 'free_trial',
 			'editor_used'      => $formatted['editor_used'],
 			'uniqueness_score' => $article['uniqueness_score'],
+			'seo_score'        => $seo_report['score'] ?? 0,
+			'quality_report'   => $seo_report,
 			'rewrite_passes'   => $article['rewrite_passes'],
 			'provider_used'    => $article['provider_used'],
 			'featured_id'      => $media['featured_id'],
