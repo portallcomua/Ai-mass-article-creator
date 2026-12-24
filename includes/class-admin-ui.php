@@ -23,6 +23,7 @@ class SNP_Admin_UI {
 		add_action( 'admin_post_snp_export_apis', array( $this, 'handle_export_apis' ) );
 		add_action( 'admin_post_snp_import_apis', array( $this, 'handle_import_apis' ) );
 		add_action( 'wp_ajax_snp_generate_article', array( $this, 'handle_ajax_generate' ) );
+		add_action( 'wp_ajax_snp_plan_topics', array( $this, 'handle_ajax_plan_topics' ) );
 		add_action( 'wp_ajax_snp_generate_comments', array( $this, 'handle_ajax_generate_comments' ) );
 		add_action( 'wp_ajax_snp_verify_api_key', array( $this, 'handle_ajax_verify_api_key' ) );
 		add_action( 'wp_ajax_snp_check_pro_status', array( $this, 'handle_ajax_check_pro_status' ) );
@@ -215,6 +216,55 @@ class SNP_Admin_UI {
 		}
 
 		wp_send_json_success( $result );
+	}
+
+
+	/**
+	 * Build a list of distinct, real entities for a broad topic before batch generation.
+	 */
+	public function handle_ajax_plan_topics(): void {
+		if ( ! current_user_can( 'edit_posts' ) ) {
+			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
+		}
+		check_ajax_referer( 'snp_plan_topics_nonce', 'nonce' );
+		$topic = sanitize_text_field( (string) ( $_POST['topic'] ?? '' ) );
+		$count = max( 1, min( 20, absint( $_POST['count'] ?? 10 ) ) );
+		if ( '' === $topic ) {
+			wp_send_json_error( array( 'message' => 'Вкажіть широку тему для підбору.' ), 400 );
+		}
+		$existing = get_posts( array(
+			'post_type' => 'post', 'post_status' => array( 'publish', 'draft', 'pending' ),
+			'numberposts' => 60, 'fields' => 'ids', 'orderby' => 'date', 'order' => 'DESC',
+		) );
+		$existing_titles = array();
+		foreach ( $existing as $existing_id ) { $existing_titles[] = get_the_title( $existing_id ); }
+		$lang = snp_get_site_output_language();
+		$language = 'uk' === $lang ? 'українською' : 'English';
+		$system = 'You are a careful editorial researcher. Return only valid JSON, no markdown.';
+		$prompt = sprintf(
+			"Create exactly %d distinct article subjects for a series about: %s.\nOutput language: %s.\nSelect real, identifiable people or companies that genuinely fit this theme. Every item must be a different named entity, not an abstract angle or generic title. Prefer a balanced range of well-documented subjects. Exclude these entities/titles already used on this WordPress site: %s. Do not invent people or companies. Return only a JSON array of strings containing the entity names, one per article. No numbering or explanations.",
+			$count, $topic, $language, implode( '; ', array_slice( $existing_titles, 0, 60 ) )
+		);
+		$result = SNP_Providers::generate_text( $system, $prompt );
+		if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ), 400 ); }
+		$raw = trim( (string) ( $result['text'] ?? '' ) );
+		$raw = preg_replace( '/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/i', '', $raw );
+		$items = json_decode( $raw, true );
+		if ( ! is_array( $items ) && preg_match( '/\[[\s\S]*\]/', $raw, $match ) ) { $items = json_decode( $match[0], true ); }
+		if ( ! is_array( $items ) ) { wp_send_json_error( array( 'message' => 'AI не повернув коректний список тем. Спробуйте ще раз або введіть об’єкти вручну.' ), 422 ); }
+		$subjects = array();
+		$seen = array();
+		foreach ( $items as $item ) {
+			if ( ! is_string( $item ) ) { continue; }
+			$item = sanitize_text_field( $item );
+			$key = sanitize_title( remove_accents( $item ) );
+			if ( '' === $item || isset( $seen[ $key ] ) ) { continue; }
+			$seen[ $key ] = true;
+			$subjects[] = $item;
+			if ( count( $subjects ) >= $count ) { break; }
+		}
+		if ( count( $subjects ) < $count ) { wp_send_json_error( array( 'message' => 'Отримано недостатньо різних об’єктів. Зменште кількість або введіть список вручну.' ), 422 ); }
+		wp_send_json_success( array( 'subjects' => $subjects ) );
 	}
 
 	/**
@@ -435,6 +485,8 @@ class SNP_Admin_UI {
 									<small style="color:#64748b; margin-left:8px;">
 										<?php echo $is_uk ? '(Якщо вказано 1 тему, створиться обрана кількість унікальних статей)' : '(Generates N unique variations or 1 per line)'; ?>
 									</small>
+									<p style="margin:8px 0 0;"><label><input type="checkbox" id="snp-auto-subjects" checked /> <?php echo $is_uk ? 'Автоматично підібрати різних реальних людей або компанії для широкої теми (рекомендовано)' : 'Automatically select distinct real people or companies for a broad topic (recommended)'; ?></label></p>
+									<p class="description"><?php echo $is_uk ? 'Якщо введено кілька рядків — кожен рядок використовується окремо. Для однієї широкої теми AI спочатку сформує список різних конкретних об’єктів.' : 'If multiple lines are entered, each line is used as provided. For one broad topic, AI first selects distinct named entities.'; ?></p>
 								</td>
 							</tr>
 							<tr>
@@ -527,7 +579,26 @@ class SNP_Admin_UI {
 
 						const rawLines = document.getElementById('snp-query').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 						const requestedCount = Math.max(1, Math.min(20, parseInt(document.getElementById('snp-count').value || '1', 10)));
-						const queue = rawLines.length > 1 ? rawLines : Array.from({ length: requestedCount }, () => rawLines[0] || '');
+						let queue = rawLines.length > 1 ? rawLines : Array.from({ length: requestedCount }, () => rawLines[0] || '');
+						if (rawLines.length === 1 && requestedCount > 1 && modeEl.value === 'topic' && document.getElementById('snp-auto-subjects').checked) {
+							stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Підбираємо різних реальних людей і компанії...' : 'Selecting distinct real people and companies...' ); ?>';
+							const planData = new FormData();
+							planData.append('action', 'snp_plan_topics');
+							planData.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_plan_topics_nonce' ) ); ?>');
+							planData.append('topic', rawLines[0]);
+							planData.append('count', requestedCount);
+							try {
+								const planResp = await fetch(ajaxurl, { method: 'POST', body: planData });
+								const plan = await planResp.json();
+								if (!plan.success || !plan.data || !Array.isArray(plan.data.subjects)) { throw new Error(plan.data && plan.data.message ? plan.data.message : 'Не вдалося підібрати різні теми.'); }
+								queue = plan.data.subjects;
+							} catch (err) {
+								btn.disabled = false;
+								wrap.style.display = 'none';
+								out.textContent = err.message || 'Помилка підбору тем.';
+								return;
+							}
+						}
 						const total = queue.length;
 
 						createdViewUrls = [];
@@ -567,7 +638,7 @@ class SNP_Admin_UI {
 									const openUrl = d.view_url || d.edit_url;
 									if (openUrl) createdViewUrls.push(openUrl);
 									listHtml.push(
-										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · Унікальність: ' + d.uniqueness_score + '% · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
+										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · Схожість із джерелами: ' + d.uniqueness_score + '% · SEO: ' + (d.seo_score || 0) + '/100 · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
 									);
 								}
 							} catch (err) {
