@@ -36,88 +36,117 @@ class SNP_Image_Matcher {
 	 * @param int   $post_id Target WP post ID for attachment parenting.
 	 * @return array ['featured_id' => int, 'gallery_ids' => int[], 'rejected_count' => int, 'accepted_log' => array]
 	 */
-	public static function attach_relevant_media( array $context, array $article, int $post_id, int $additional_images = 2 ): array {
+	public static function attach_relevant_media( array $context, array $article, int $post_id, int $batch_index = 1 ): array {
 		$settings      = snp_get_settings();
 		$min_relevance = max( 50, min( 95, (int) $settings['image_min_relevance'] ) );
-		$additional_images = max( 0, min( 10, $additional_images ) );
-		$max_images        = $additional_images + 1;
+		$max_images    = max( 3, min( 12, (int) $settings['gallery_max_images'] + 1 ) );
 
-		$candidates = array();
-
-		// 1. Real enterprise/topic images already discovered during research (Serper, Google Places, Wikipedia).
-		if ( ! empty( $context['candidate_images'] ) && is_array( $context['candidate_images'] ) ) {
-			$candidates = array_merge( $candidates, $context['candidate_images'] );
-		}
-
-		// 2. Wikimedia Commons (Free, no key) — real documented company/industry imagery.
-		if ( ! empty( $settings['enable_wikimedia_free'] ) ) {
-			$wiki_query = ( 'company' === $context['mode'] )
-				? $context['query']
-				: ( $article['image_search_terms'][0] ?? $context['query'] );
-			$candidates = array_merge( $candidates, self::search_wikimedia( $wiki_query ) );
-		}
-
-		// 3. Domain-locked visual queries (ONLY using verified industry terms, NEVER raw country alone).
-		$visual_queries = ! empty( $article['image_search_terms'] ) && is_array( $article['image_search_terms'] )
-			? array_slice( $article['image_search_terms'], 0, 3 )
-			: array( $article['verified_industry'] ?: $context['query'] );
-
-		foreach ( $visual_queries as $vq ) {
-			if ( SNP_Providers::is_key_filled( 'pexels' ) ) {
-				$candidates = array_merge( $candidates, self::search_pexels( $vq ) );
-			}
-			if ( SNP_Providers::is_key_filled( 'unsplash' ) ) {
-				$candidates = array_merge( $candidates, self::search_unsplash( $vq ) );
-			}
-			if ( SNP_Providers::is_key_filled( 'pixabay' ) ) {
-				$candidates = array_merge( $candidates, self::search_pixabay( $vq ) );
-			}
-			if ( ! empty( $settings['enable_openverse_free'] ) ) {
-				$candidates = array_merge( $candidates, self::search_openverse( $vq ) );
-			}
-		}
-
-		// Deduplicate by URL.
-		$seen   = array();
-		$unique = array();
-		foreach ( $candidates as $cand ) {
-			$url = esc_url_raw( (string) ( $cand['url'] ?? '' ) );
-			if ( '' === $url || isset( $seen[ $url ] ) ) {
-				continue;
-			}
-			$seen[ $url ] = true;
-			$cand['url']  = $url;
-			$unique[]     = $cand;
-		}
-
-		// 4. Score & filter strictly against negative keywords and topic/industry relevance.
-		$blocklist = self::build_blocklist( $context, $article );
-		$accepted  = array();
-		$rejected  = 0;
-
-		foreach ( $unique as $cand ) {
-			$score = self::score_candidate_relevance( $cand, $context, $article, $blocklist );
-			if ( $score < $min_relevance ) {
-				$rejected++;
-				continue;
-			}
-			$cand['score'] = $score;
-			$accepted[]    = $cand;
-		}
-
-		usort(
-			$accepted,
-			function ( $a, $b ) {
-				return $b['score'] <=> $a['score'];
-			}
+		$pool_cache_key = 'snp_img_pool_' . md5(
+			$context['mode'] . '|' . $context['query'] . '|' . implode( ',', (array) ( $article['image_search_terms'] ?? array() ) )
 		);
+		$accepted = get_transient( $pool_cache_key );
 
-		$selected     = array_slice( $accepted, 0, $max_images );
+		if ( ! is_array( $accepted ) ) {
+			$candidates = array();
+
+			// 1. Real enterprise/topic images already discovered during research (Serper, Google Places, Wikipedia).
+			if ( ! empty( $context['candidate_images'] ) && is_array( $context['candidate_images'] ) ) {
+				$candidates = array_merge( $candidates, $context['candidate_images'] );
+			}
+
+			// 2. Wikimedia Commons (Free, no key) — real documented company/industry imagery.
+			if ( ! empty( $settings['enable_wikimedia_free'] ) ) {
+				$wiki_query = ( 'company' === $context['mode'] )
+					? $context['query']
+					: ( $article['image_search_terms'][0] ?? $context['query'] );
+				$candidates = array_merge( $candidates, self::search_wikimedia( $wiki_query ) );
+			}
+
+			// 3. Domain-locked visual queries (ONLY using verified industry terms, NEVER raw country alone).
+			$visual_queries = ! empty( $article['image_search_terms'] ) && is_array( $article['image_search_terms'] )
+				? array_slice( $article['image_search_terms'], 0, 3 )
+				: array( $article['verified_industry'] ?: $context['query'] );
+
+			foreach ( $visual_queries as $vq ) {
+				if ( SNP_Providers::is_key_filled( 'pexels' ) ) {
+					$candidates = array_merge( $candidates, self::search_pexels( $vq ) );
+				}
+				if ( SNP_Providers::is_key_filled( 'unsplash' ) ) {
+					$candidates = array_merge( $candidates, self::search_unsplash( $vq ) );
+				}
+				if ( SNP_Providers::is_key_filled( 'pixabay' ) ) {
+					$candidates = array_merge( $candidates, self::search_pixabay( $vq ) );
+				}
+				if ( ! empty( $settings['enable_openverse_free'] ) ) {
+					$candidates = array_merge( $candidates, self::search_openverse( $vq ) );
+				}
+			}
+
+			// Deduplicate by URL.
+			$seen   = array();
+			$unique = array();
+			foreach ( $candidates as $cand ) {
+				$url = esc_url_raw( (string) ( $cand['url'] ?? '' ) );
+				if ( '' === $url || isset( $seen[ $url ] ) ) {
+					continue;
+				}
+				$seen[ $url ] = true;
+				$cand['url']  = $url;
+				$unique[]     = $cand;
+			}
+
+			// 4. Score & filter strictly against negative keywords and topic/industry relevance.
+			$blocklist = self::build_blocklist( $context, $article );
+			$accepted  = array();
+			$rejected  = 0;
+
+			foreach ( $unique as $cand ) {
+				$score = self::score_candidate_relevance( $cand, $context, $article, $blocklist );
+				if ( $score < $min_relevance ) {
+					$rejected++;
+					continue;
+				}
+				$cand['score'] = $score;
+				$accepted[]    = $cand;
+			}
+
+			usort(
+				$accepted,
+				function ( $a, $b ) {
+					return $b['score'] <=> $a['score'];
+				}
+			);
+
+			set_transient(
+				$pool_cache_key,
+				array(
+					'accepted' => array_slice( $accepted, 0, 36 ),
+					'rejected' => $rejected,
+				),
+				30 * MINUTE_IN_SECONDS
+			);
+			$rejected_count = $rejected;
+		} else {
+			$rejected_count = (int) ( $accepted['rejected'] ?? 0 );
+			$accepted       = (array) ( $accepted['accepted'] ?? array() );
+		}
+
+		// Rotate starting offset across batch items so consecutive articles get varied Featured Images.
+		$total_accepted = count( $accepted );
+		$selected       = array();
+		if ( $total_accepted > 0 ) {
+			$offset = ( ( max( 1, $batch_index ) - 1 ) * $max_images ) % $total_accepted;
+			for ( $i = 0; $i < min( $max_images, $total_accepted ); $i++ ) {
+				$selected[] = $accepted[ ( $offset + $i ) % $total_accepted ];
+			}
+		}
+
 		$featured_id  = 0;
 		$gallery_ids  = array();
 		$accepted_log = array();
+		$rejected     = $rejected_count;
 
-		foreach ( $selected as $idx => $item ) {
+		foreach ( $selected as $item ) {
 			$att_id = self::sideload_to_media_library( $item['url'], $post_id, $item['title'] ?: $article['title'] );
 			if ( $att_id > 0 ) {
 				if ( 0 === $featured_id ) {
@@ -177,32 +206,15 @@ class SNP_Image_Matcher {
 			}
 		}
 
-		// Hard subject gate: a trusted image source is not enough; its title/alt/URL
-		// must identify the requested subject or closely match the AI-approved visual query.
-		$subject_stopwords = array( 'about', 'with', 'from', 'this', 'that', 'the', 'and', 'for', 'photo', 'image', 'picture', 'про', 'для', 'та', 'або', 'його', 'її', 'історія', 'історії', 'стаття' );
-		$subject_tokens = preg_split( '/[\s,;:()]+/u', mb_strtolower( (string) $context['query'], 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
-		$subject_tokens = array_values( array_unique( array_filter( $subject_tokens, function( $token ) use ( $subject_stopwords ) {
-			return mb_strlen( $token, 'UTF-8' ) >= 5 && ! in_array( $token, $subject_stopwords, true );
-		} ) ) );
-		$subject_hits = 0;
-		foreach ( $subject_tokens as $token ) {
-			if ( false !== mb_strpos( $meta_text, $token, 0, 'UTF-8' ) ) {
-				$subject_hits++;
-			}
-		}
-		$visual_hits = 0;
-		foreach ( (array) ( $article['image_search_terms'] ?? array() ) as $visual_phrase ) {
-			$visual_parts = preg_split( '/[\s,;:()]+/u', mb_strtolower( (string) $visual_phrase, 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
-			foreach ( $visual_parts as $visual_token ) {
-				if ( mb_strlen( $visual_token, 'UTF-8' ) >= 4 && false !== mb_strpos( $meta_text, $visual_token, 0, 'UTF-8' ) ) {
-					$visual_hits++;
-				}
-			}
+		$score = 45;
+
+		// High trust bonus for verified enterprise sources (Google Places / Serper / Wikipedia).
+		$source = (string) ( $cand['source'] ?? '' );
+		if ( in_array( $source, array( 'Google Places Photos', 'Serper Google Images', 'Wikipedia', 'Wikimedia Commons' ), true ) ) {
+			$score += 30;
 		}
 
-		$score = 0;
-
-		// Check overlap with the exact subject and AI-approved visual queries.
+		// Check overlap with target query or verified industry terms.
 		$positive_tokens = array();
 		foreach ( array_merge( array( $context['query'], $article['verified_industry'] ?? '' ), $article['image_search_terms'] ?? array() ) as $phrase ) {
 			$parts = preg_split( '/[\s,;]+/u', mb_strtolower( (string) $phrase, 'UTF-8' ), -1, PREG_SPLIT_NO_EMPTY );
@@ -221,17 +233,7 @@ class SNP_Image_Matcher {
 			}
 		}
 
-		$score += min( 85, $hits * 15 );
-
-		// For named subjects (people, places, brands, events), require at least one
-		// distinctive exact-subject token. If the topic has no distinctive token,
-		// require multiple matches against the AI-approved visual description.
-		if ( ! empty( $subject_tokens ) && 0 === $subject_hits && $visual_hits < 2 ) {
-			return 0;
-		}
-		if ( empty( $subject_tokens ) && $hits < 2 ) {
-			return 0;
-		}
+		$score += min( 30, $hits * 10 );
 
 		// Penalize low-res icons, logos, SVGs, or avatar sprites.
 		if ( preg_match( '/(\.svg|favicon|sprite|logo-small|avatar|150x150)/i', (string) ( $cand['url'] ?? '' ) ) ) {
@@ -438,6 +440,12 @@ class SNP_Image_Matcher {
 	 * Sideload remote image URL into WordPress Media Library and return attachment ID.
 	 */
 	private static function sideload_to_media_library( string $url, int $post_id, string $desc ): int {
+		$url_cache_key = 'snp_att_' . md5( $url );
+		$existing_id   = (int) get_transient( $url_cache_key );
+		if ( $existing_id > 0 && 'attachment' === get_post_type( $existing_id ) ) {
+			return $existing_id;
+		}
+
 		if ( ! function_exists( 'media_sideload_image' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/media.php';
 			require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -449,6 +457,7 @@ class SNP_Image_Matcher {
 			return 0;
 		}
 		update_post_meta( (int) $att_id, '_wp_attachment_image_alt', sanitize_text_field( $desc ) );
+		set_transient( $url_cache_key, (int) $att_id, 6 * HOUR_IN_SECONDS );
 		return (int) $att_id;
 	}
 }

@@ -23,7 +23,7 @@ class SNP_Rewriter {
 	 * @param array $context Output from SNP_Researcher::gather_context().
 	 * @return array|WP_Error
 	 */
-	public static function produce_unique_article( array $context ) {
+	public static function produce_unique_article( array $context, array $batch_opts = array() ) {
 		$settings  = snp_get_settings();
 		$threshold = max( 75, min( 98, (int) $settings['uniqueness_min_threshold'] ) );
 		$lang      = $context['lang'];
@@ -31,14 +31,22 @@ class SNP_Rewriter {
 
 		$source_blob = implode( "\n", $context['snippets'] );
 
-		// Step 1: Extract verified facts + domain classification + visual image queries.
-		$analysis = self::analyze_and_extract_facts( $context, $source_blob );
-		if ( is_wp_error( $analysis ) ) {
-			return $analysis;
+		// Step 1: Extract verified facts + domain classification + visual image queries (cached per subject for fast batches).
+		$batch_id   = sanitize_key( (string) ( $batch_opts['batch_id'] ?? '' ) );
+		$facts_key  = $batch_id ? 'snp_facts_' . md5( $batch_id . '|' . $context['mode'] . '|' . $context['query'] . '|' . $context['address'] ) : '';
+		$analysis   = $facts_key ? get_transient( $facts_key ) : false;
+		if ( ! is_array( $analysis ) ) {
+			$analysis = self::analyze_and_extract_facts( $context, $source_blob );
+			if ( is_wp_error( $analysis ) ) {
+				return $analysis;
+			}
+			if ( $facts_key ) {
+				set_transient( $facts_key, $analysis, 30 * MINUTE_IN_SECONDS );
+			}
 		}
 
-		// Step 2: Compose original editorial draft from extracted facts (never copying source phrasing).
-		$draft_res = self::compose_from_facts( $context, $analysis, $is_uk );
+		// Step 2: Compose original editorial draft with distinct angle & duplicate-title guard for 1..100 batch runs.
+		$draft_res = self::compose_from_facts( $context, $analysis, $is_uk, $batch_opts );
 		if ( is_wp_error( $draft_res ) ) {
 			return $draft_res;
 		}
@@ -60,18 +68,31 @@ class SNP_Rewriter {
 			}
 		}
 
+		if ( $batch_id && ! empty( $article_data['title'] ) ) {
+			$titles_key = 'snp_titles_' . $batch_id;
+			$prev       = get_transient( $titles_key );
+			$prev       = is_array( $prev ) ? $prev : array();
+			$prev[]     = $article_data['title'];
+			set_transient( $titles_key, array_slice( array_unique( $prev ), -35 ), 30 * MINUTE_IN_SECONDS );
+		}
+
 		return array(
-			'title'               => $article_data['title'],
-			'excerpt'             => $article_data['excerpt'],
-			'sections'            => $article_data['sections'],
-			'plain_text'          => $article_data['plain_text'],
-			'uniqueness_score'    => $uniqueness,
-			'source_check_available' => ( '' !== trim( $source_blob ) ),
-			'rewrite_passes'      => $passes,
-			'provider_used'       => $draft_res['provider'],
-			'verified_industry'   => $analysis['verified_industry'] ?? '',
-			'image_search_terms'  => $analysis['image_search_terms'] ?? array(),
-			'negative_keywords'   => $analysis['negative_keywords'] ?? array(),
+			'title'              => $article_data['title'],
+			'excerpt'            => $article_data['excerpt'],
+			'sections'           => $article_data['sections'],
+			'plain_text'         => $article_data['plain_text'],
+			'seo_focus_keyword'  => $article_data['seo_focus_keyword'] ?? '',
+			'seo_title'          => $article_data['seo_title'] ?? '',
+			'seo_description'    => $article_data['seo_description'] ?? '',
+			'seo_slug'           => $article_data['seo_slug'] ?? '',
+			'seo_tags'           => $article_data['seo_tags'] ?? array(),
+			'comments'           => $article_data['comments'] ?? array(),
+			'uniqueness_score'   => $uniqueness,
+			'rewrite_passes'     => $passes,
+			'provider_used'      => $draft_res['provider'],
+			'verified_industry'  => $analysis['verified_industry'] ?? '',
+			'image_search_terms' => $analysis['image_search_terms'] ?? array(),
+			'negative_keywords'  => $analysis['negative_keywords'] ?? array(),
 		);
 	}
 
@@ -112,27 +133,98 @@ class SNP_Rewriter {
 	}
 
 	/**
-	 * Step 2: Compose high-uniqueness editorial article from extracted facts.
+	 * Step 2: Compose high-uniqueness editorial article from extracted facts with rotating angle for 1..100 batches.
 	 */
-	private static function compose_from_facts( array $context, array $analysis, bool $is_uk ) {
+	private static function compose_from_facts( array $context, array $analysis, bool $is_uk, array $batch_opts = array() ) {
 		$lang_rule = $is_uk
 			? 'Write 100% in natural, rich journalistic Ukrainian (українською мовою). Avoid AI clichés like "У сучасному світі", "Варто зазначити", "Підсумовуючи вищесказане".'
 			: 'Write 100% in crisp, natural journalistic English. Avoid AI clichés like "In today\'s fast-paced world", "It is worth noting", "In conclusion".';
 
-		$system = 'You are a senior investigative magazine editor and anti-plagiarism rewriter. ' . $lang_rule . ' Rebuild every concept from scratch with fresh sentence structures, active verbs, and authentic editorial flow. Return valid JSON only. Never invent facts, dates, quotes, awards, financial figures or causal claims. Distinguish verified facts from uncertainty. Avoid generic filler and repetitive AI-style introductions.';
+		$system = 'You are a senior magazine editor and anti-plagiarism rewriter. ' . $lang_rule . ' Rebuild every concept from scratch with fresh sentence structures, active verbs, and authentic editorial flow. Return valid JSON only.';
 
 		$facts_list = ! empty( $analysis['facts'] ) && is_array( $analysis['facts'] )
 			? implode( "\n- ", $analysis['facts'] )
 			: $context['query'];
 
+		$angles = array(
+			'Core Business Overview & Market Positioning',
+			'Innovation, Technology Stack & Modernization',
+			'Operational Excellence & Quality Standards',
+			'Leadership Decisions & Strategic Turning Points',
+			'Export Expansion, Geography & Global Reach',
+			'Customer Trust, Brand Reputation & Case Studies',
+			'Supply Chain, Infrastructure & Scalability',
+			'Industry Challenges & How the Team Solved Them',
+			'Engineering Culture, Talent & Internal Processes',
+			'Financial Resilience & Long-Term Growth Model',
+			'Competitive Advantages vs Regional Peers',
+			'Sustainability, Efficiency & Resource Optimization',
+			'Future Roadmap, R&D & Emerging Opportunities',
+			'Deep Dive into Flagship Products or Services',
+			'Ecosystem Partnerships & B2B Collaboration',
+		);
+
+		$batch_index   = max( 1, (int) ( $batch_opts['batch_index'] ?? 1 ) );
+		$batch_total   = max( 1, (int) ( $batch_opts['batch_total'] ?? 1 ) );
+		$batch_id      = sanitize_key( (string) ( $batch_opts['batch_id'] ?? '' ) );
+		$category_name = sanitize_text_field( (string) ( $batch_opts['category_name'] ?? '' ) );
+		$broad_topic   = sanitize_text_field( (string) ( $batch_opts['broad_topic'] ?? '' ) );
+		$headline_hint = sanitize_text_field( (string) ( $batch_opts['headline_hint'] ?? '' ) );
+		$planned_angle = sanitize_text_field( (string) ( $batch_opts['planned_angle'] ?? '' ) );
+		$comment_count = max( 0, min( 15, (int) ( $batch_opts['comment_count'] ?? 3 ) ) );
+		$comment_style = sanitize_key( (string) ( $batch_opts['comment_author_style'] ?? 'nicknames' ) );
+		$angle         = '' !== $planned_angle ? $planned_angle : $angles[ ( $batch_index - 1 ) % count( $angles ) ];
+
+		$avoid_note = '';
+		if ( $batch_id ) {
+			$prev_titles = get_transient( 'snp_titles_' . $batch_id );
+			if ( is_array( $prev_titles ) && ! empty( $prev_titles ) ) {
+				$avoid_note = "\nIMPORTANT: Do NOT repeat or mimic these already published batch titles:\n- " . implode( "\n- ", array_slice( $prev_titles, -20 ) );
+			}
+		}
+
+		$headline_rule = '';
+		if ( '' !== $headline_hint ) {
+			$headline_rule = sprintf(
+				"\nCRITICAL HEADLINE RULE: The article title MUST explicitly name \"%s\" (the exact person, company, family, or subject). Follow this headline direction: \"%s\". Never use vague generic titles without naming the subject!",
+				$context['query'],
+				$headline_hint
+			);
+		} elseif ( '' !== $context['query'] ) {
+			$headline_rule = sprintf(
+				"\nCRITICAL HEADLINE RULE: The article title MUST explicitly name \"%s\".",
+				$context['query']
+			);
+		}
+
+		$comments_instruction = '';
+		if ( $comment_count > 0 ) {
+			$author_hint = ( 'anonymous' === $comment_style )
+				? ( $is_uk ? 'use Анонім1, Анонім2, ...' : 'use Anonymous1, Anonymous2, ...' )
+				: 'use varied realistic reader logins/nicknames (e.g. andriy_k, olena_biz, taras.dev)';
+			$comments_instruction = sprintf(
+				"\n  \"comments\": [{\"author\": \"nickname (%s)\", \"text\": \"1-2 authentic, specific reader comments referencing points in the article\"}] (produce exactly %d distinct comments)",
+				$author_hint,
+				$comment_count
+			);
+		}
+
 		$prompt = sprintf(
-			"Create a deeply original, structured editorial article.\nMode: %s\nEXACT ARTICLE SUBJECT (must appear by proper name in the title and introduction): %s\nVerified Industry: %s\nLocation: %s\nTags: %s\n\nEditorial requirements: write about this exact person, company or clearly defined subject, not about the topic category in general. The title must identify the subject and promise a specific angle. Do not use generic headline formulas such as from dream to empire or stories that changed the world. Use a distinct narrative angle grounded in the supplied facts: origin, turning point, business model, product innovation, leadership decisions, setbacks, market expansion or measurable impact. Do not pad the article with broad statements. Do not repeat the same idea across sections. Include useful entity-specific details, chronology and context. If the source material does not support a claim, omit it or explicitly qualify it.\n\nVerified Facts (rewrite completely in your own words, never copy phrasing):\n- %s\n\nReturn JSON with exact keys:\n{\n  \"title\": \"Compelling SEO-friendly headline\",\n  \"excerpt\": \"2-sentence editorial summary\",\n  \"sections\": [\n    {\"heading\": \"Section heading\", \"paragraphs\": [\"Paragraph 1\", \"Paragraph 2\"]}\n  ]\n}\nProduce 4–5 rich sections (700–1000 words total).",
+			"Create a deeply original, structured, SEO-optimized editorial article.\nMode: %s\nSpecific Subject / Hero / Company: %s%s\nTarget WordPress Category: %s\nVerified Industry: %s\nLocation: %s\nTags: %s\nBatch Slot: %d of %d — Required Editorial Angle: %s%s%s\n\nVerified Facts (rewrite completely in your own words, never copy phrasing):\n- %s\n\nReturn JSON with exact keys:\n{\n  \"title\": \"Compelling SEO-friendly unique headline explicitly naming the subject (e.g. Історія успіху Білла Гейтса, Apple — як це відбувалось: головні події, Сімейство Ротшильдів — повна історія)\",\n  \"excerpt\": \"2-sentence editorial summary\",\n  \"seo_focus_keyword\": \"Primary high-intent search keyword naming the subject (2-4 words)\",\n  \"seo_title\": \"55-60 char RankMath SEO title starting with focus keyword\",\n  \"seo_description\": \"145-155 char meta description containing focus keyword and clear CTA\",\n  \"seo_slug\": \"lowercase-latin-slug-3-to-6-words\",\n  \"seo_tags\": [\"5-7 relevant search tags\"],\n  \"sections\": [\n    {\"heading\": \"Section heading (include keyword naturally in 1-2 headings)\", \"paragraphs\": [\"Paragraph 1\", \"Paragraph 2\"]}\n  ]%s\n}\nProduce 4 rich sections (600–900 words total).",
 			$context['mode'],
 			$context['query'],
+			$broad_topic && $broad_topic !== $context['query'] ? "\nOverall Series Topic: " . $broad_topic : '',
+			$category_name ?: 'General',
 			$analysis['verified_industry'] ?? '',
 			$context['address'],
 			$context['tags'],
-			$facts_list
+			$batch_index,
+			$batch_total,
+			$angle,
+			$headline_rule,
+			$avoid_note,
+			$facts_list,
+			$comments_instruction
 		);
 
 		return SNP_Providers::generate_text( $system, $prompt );
@@ -143,15 +235,21 @@ class SNP_Rewriter {
 	 */
 	private static function deep_paraphrase_pass( array $article_data, bool $is_uk ) {
 		$lang_rule = $is_uk ? 'Ukrainian' : 'English';
-		$system    = 'You are a specialist lexical rewriter. Completely restructure syntax, replace all non-proper-noun phrasing with fresh idioms and active constructions, change paragraph openings, and preserve all factual accuracy. Return valid JSON only.';
+		$system    = 'You are a specialist lexical rewriter. Completely restructure syntax, replace all non-proper-noun phrasing with fresh idioms and active constructions, change paragraph openings, and preserve all factual accuracy and SEO fields. Return valid JSON only.';
 		$prompt    = sprintf(
-			"Language: %s\nDeeply rewrite every paragraph and heading below so it achieves 92%%+ uniqueness while keeping the exact same factual meaning.\n\nInput JSON:\n%s\n\nReturn the exact same JSON structure: {\"title\": ..., \"excerpt\": ..., \"sections\": [{\"heading\": ..., \"paragraphs\": [...]}]}",
+			"Language: %s\nDeeply rewrite every paragraph and heading below so it achieves 92%%+ uniqueness while keeping the exact same factual meaning and preserving SEO fields and comments.\n\nInput JSON:\n%s\n\nReturn the exact same JSON structure preserving seo_* fields and comments.",
 			$lang_rule,
 			wp_json_encode(
 				array(
-					'title'    => $article_data['title'],
-					'excerpt'  => $article_data['excerpt'],
-					'sections' => $article_data['sections'],
+					'title'             => $article_data['title'],
+					'excerpt'           => $article_data['excerpt'],
+					'seo_focus_keyword' => $article_data['seo_focus_keyword'] ?? '',
+					'seo_title'         => $article_data['seo_title'] ?? '',
+					'seo_description'   => $article_data['seo_description'] ?? '',
+					'seo_slug'          => $article_data['seo_slug'] ?? '',
+					'seo_tags'          => $article_data['seo_tags'] ?? array(),
+					'sections'          => $article_data['sections'],
+					'comments'          => $article_data['comments'] ?? array(),
 				),
 				JSON_UNESCAPED_UNICODE
 			)
@@ -241,11 +339,39 @@ class SNP_Rewriter {
 				);
 			}
 
+			$seo_tags = array();
+			if ( ! empty( $decoded['seo_tags'] ) && is_array( $decoded['seo_tags'] ) ) {
+				foreach ( $decoded['seo_tags'] as $st ) {
+					$clean_st = sanitize_text_field( (string) $st );
+					if ( '' !== $clean_st ) {
+						$seo_tags[] = $clean_st;
+					}
+				}
+			}
+
+			$comments = array();
+			if ( ! empty( $decoded['comments'] ) && is_array( $decoded['comments'] ) ) {
+				foreach ( $decoded['comments'] as $cm ) {
+					if ( is_array( $cm ) && ! empty( $cm['text'] ) ) {
+						$comments[] = array(
+							'author' => sanitize_text_field( (string) ( $cm['author'] ?? '' ) ),
+							'text'   => sanitize_textarea_field( (string) $cm['text'] ),
+						);
+					}
+				}
+			}
+
 			return array(
-				'title'      => $title,
-				'excerpt'    => $excerpt,
-				'sections'   => $sections,
-				'plain_text' => implode( "\n\n", $plain ),
+				'title'             => $title,
+				'excerpt'           => $excerpt,
+				'sections'          => $sections,
+				'plain_text'        => implode( "\n\n", $plain ),
+				'seo_focus_keyword' => sanitize_text_field( (string) ( $decoded['seo_focus_keyword'] ?? '' ) ),
+				'seo_title'         => sanitize_text_field( (string) ( $decoded['seo_title'] ?? '' ) ),
+				'seo_description'   => sanitize_textarea_field( (string) ( $decoded['seo_description'] ?? '' ) ),
+				'seo_slug'          => sanitize_title( (string) ( $decoded['seo_slug'] ?? '' ) ),
+				'seo_tags'          => $seo_tags,
+				'comments'          => $comments,
 			);
 		}
 

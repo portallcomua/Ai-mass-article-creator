@@ -3,9 +3,9 @@
  * Clean Commercial WordPress Admin Dashboard.
  *
  * Includes:
- * - Mass Article Generator with live progress bar (%), generated count, and "Перегляд" button opening created posts in a new window
+ * - Mass Article Generator (1–100 articles, WP Category picker) with live progress bar (%), count, and "Відкрити" button
  * - API Services Directory with per-key & batch live verification + Cross-site JSON Export/Import
- * - Free (10-day full trial) vs PRO plans with direct Freemius checkout button ("Перейти на PRO") and NBU UAH pricing
+ * - Free (10-day full trial) vs PRO plans synced with UA Project Manager PayBox (domain whitelist + Freemius checkout)
  *
  * @package Ai_Mass_Article_Creator
  */
@@ -22,11 +22,9 @@ class SNP_Admin_UI {
 		add_action( 'admin_post_snp_save_settings', array( $this, 'handle_save_settings' ) );
 		add_action( 'admin_post_snp_export_apis', array( $this, 'handle_export_apis' ) );
 		add_action( 'admin_post_snp_import_apis', array( $this, 'handle_import_apis' ) );
-		add_action( 'wp_ajax_snp_generate_article', array( $this, 'handle_ajax_generate' ) );
 		add_action( 'wp_ajax_snp_plan_topics', array( $this, 'handle_ajax_plan_topics' ) );
-		add_action( 'wp_ajax_snp_generate_comments', array( $this, 'handle_ajax_generate_comments' ) );
+		add_action( 'wp_ajax_snp_generate_article', array( $this, 'handle_ajax_generate' ) );
 		add_action( 'wp_ajax_snp_verify_api_key', array( $this, 'handle_ajax_verify_api_key' ) );
-		add_action( 'wp_ajax_snp_check_pro_status', array( $this, 'handle_ajax_check_pro_status' ) );
 	}
 
 	public function register_menu(): void {
@@ -190,6 +188,40 @@ class SNP_Admin_UI {
 		exit;
 	}
 
+	/**
+	 * AJAX handler that automatically expands ONE broad topic into N distinct named subjects.
+	 */
+	public function handle_ajax_plan_topics(): void {
+		if ( ! current_user_can( 'edit_posts' ) ) {
+			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
+		}
+		check_ajax_referer( 'snp_generate_nonce', 'nonce' );
+
+		$broad_topic = sanitize_text_field( wp_unslash( (string) ( $_POST['broad_topic'] ?? '' ) ) );
+		$count       = max( 1, min( 100, (int) ( $_POST['count'] ?? 1 ) ) );
+		$mode        = sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) );
+		$tags        = sanitize_text_field( wp_unslash( (string) ( $_POST['tags'] ?? '' ) ) );
+		$address     = sanitize_text_field( wp_unslash( (string) ( $_POST['address'] ?? '' ) ) );
+		$lang        = snp_get_site_output_language();
+
+		$items = SNP_Topic_Planner::plan_subtopics(
+			$broad_topic,
+			$count,
+			array(
+				'mode'    => $mode,
+				'tags'    => $tags,
+				'address' => $address,
+				'lang'    => $lang,
+			)
+		);
+
+		if ( is_wp_error( $items ) ) {
+			wp_send_json_error( array( 'message' => $items->get_error_message() ), 400 );
+		}
+
+		wp_send_json_success( array( 'items' => $items ) );
+	}
+
 	public function handle_ajax_generate(): void {
 		if ( ! current_user_can( 'edit_posts' ) ) {
 			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
@@ -198,16 +230,22 @@ class SNP_Admin_UI {
 
 		$result = SNP_Generator::create_article_post(
 			array(
-				'mode'           => sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) ),
-				'category_id'    => absint( $_POST['category_id'] ?? 0 ),
-				'additional_images' => max( 0, min( 10, absint( $_POST['additional_images'] ?? 2 ) ) ),
-				'query'          => sanitize_text_field( (string) ( $_POST['query'] ?? '' ) ),
-				'tags'           => sanitize_text_field( (string) ( $_POST['tags'] ?? '' ) ),
-				'address'        => sanitize_text_field( (string) ( $_POST['address'] ?? '' ) ),
-				'status'         => sanitize_text_field( (string) ( $_POST['status'] ?? 'draft' ) ),
-				'auto_comments'  => ! empty( $_POST['auto_comments'] ),
-				'comments_count' => absint( $_POST['comments_count'] ?? 3 ),
-				'comments_style' => sanitize_key( (string) ( $_POST['comments_style'] ?? 'discussion' ) ),
+				'mode'                 => sanitize_text_field( (string) ( $_POST['mode'] ?? 'topic' ) ),
+				'query'                => sanitize_text_field( wp_unslash( (string) ( $_POST['query'] ?? '' ) ) ),
+				'broad_topic'          => sanitize_text_field( wp_unslash( (string) ( $_POST['broad_topic'] ?? '' ) ) ),
+				'planned_subject'      => sanitize_text_field( wp_unslash( (string) ( $_POST['planned_subject'] ?? '' ) ) ),
+				'headline_hint'        => sanitize_text_field( wp_unslash( (string) ( $_POST['headline_hint'] ?? '' ) ) ),
+				'planned_angle'        => sanitize_text_field( wp_unslash( (string) ( $_POST['planned_angle'] ?? '' ) ) ),
+				'tags'                 => sanitize_text_field( wp_unslash( (string) ( $_POST['tags'] ?? '' ) ) ),
+				'address'              => sanitize_text_field( wp_unslash( (string) ( $_POST['address'] ?? '' ) ) ),
+				'category_id'          => max( 0, (int) ( $_POST['category_id'] ?? 0 ) ),
+				'comment_count'        => max( 0, min( 15, (int) ( $_POST['comment_count'] ?? 3 ) ) ),
+				'comment_author_style' => sanitize_key( (string) ( $_POST['comment_author_style'] ?? 'nicknames' ) ),
+				'enable_seo'           => ! empty( $_POST['enable_seo'] ),
+				'batch_id'             => sanitize_key( (string) ( $_POST['batch_id'] ?? '' ) ),
+				'batch_index'          => max( 1, (int) ( $_POST['batch_index'] ?? 1 ) ),
+				'batch_total'          => max( 1, (int) ( $_POST['batch_total'] ?? 1 ) ),
+				'status'               => sanitize_text_field( (string) ( $_POST['status'] ?? 'draft' ) ),
 			)
 		);
 
@@ -216,90 +254,6 @@ class SNP_Admin_UI {
 		}
 
 		wp_send_json_success( $result );
-	}
-
-
-	/**
-	 * Build a list of distinct, real entities for a broad topic before batch generation.
-	 */
-	public function handle_ajax_plan_topics(): void {
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
-		}
-		check_ajax_referer( 'snp_plan_topics_nonce', 'nonce' );
-		$topic = sanitize_text_field( (string) ( $_POST['topic'] ?? '' ) );
-		$count = max( 1, min( 20, absint( $_POST['count'] ?? 10 ) ) );
-		if ( '' === $topic ) {
-			wp_send_json_error( array( 'message' => 'Вкажіть широку тему для підбору.' ), 400 );
-		}
-		$existing = get_posts( array(
-			'post_type' => 'post', 'post_status' => array( 'publish', 'draft', 'pending' ),
-			'numberposts' => 60, 'fields' => 'ids', 'orderby' => 'date', 'order' => 'DESC',
-		) );
-		$existing_titles = array();
-		foreach ( $existing as $existing_id ) { $existing_titles[] = get_the_title( $existing_id ); }
-		$lang = snp_get_site_output_language();
-		$language = 'uk' === $lang ? 'українською' : 'English';
-		$system = 'You are a careful editorial researcher. Return only valid JSON, no markdown.';
-		$prompt = sprintf(
-			"Create exactly %d distinct article subjects for a series about: %s.\nOutput language: %s.\nSelect real, identifiable people or companies that genuinely fit this theme. Every item must be a different named entity, not an abstract angle or generic title. Prefer a balanced range of well-documented subjects. Exclude these entities/titles already used on this WordPress site: %s. Do not invent people or companies. Return only a JSON array of strings containing the entity names, one per article. No numbering or explanations.",
-			$count, $topic, $language, implode( '; ', array_slice( $existing_titles, 0, 60 ) )
-		);
-		$result = SNP_Providers::generate_text( $system, $prompt );
-		if ( is_wp_error( $result ) ) { wp_send_json_error( array( 'message' => $result->get_error_message() ), 400 ); }
-		$raw = trim( (string) ( $result['text'] ?? '' ) );
-		$raw = preg_replace( '/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/i', '', $raw );
-		$items = json_decode( $raw, true );
-		if ( ! is_array( $items ) && preg_match( '/\[[\s\S]*\]/', $raw, $match ) ) { $items = json_decode( $match[0], true ); }
-		if ( ! is_array( $items ) ) { wp_send_json_error( array( 'message' => 'AI не повернув коректний список тем. Спробуйте ще раз або введіть об’єкти вручну.' ), 422 ); }
-		$subjects = array();
-		$seen = array();
-		foreach ( $items as $item ) {
-			if ( ! is_string( $item ) ) { continue; }
-			$item = sanitize_text_field( $item );
-			$key = sanitize_title( remove_accents( $item ) );
-			if ( '' === $item || isset( $seen[ $key ] ) ) { continue; }
-			$seen[ $key ] = true;
-			$subjects[] = $item;
-			if ( count( $subjects ) >= $count ) { break; }
-		}
-		if ( count( $subjects ) < $count ) { wp_send_json_error( array( 'message' => 'Отримано недостатньо різних об’єктів. Зменште кількість або введіть список вручну.' ), 422 ); }
-		wp_send_json_success( array( 'subjects' => $subjects ) );
-	}
-
-	/**
-	 * Generate AI comment drafts for a published post.
-	 */
-	public function handle_ajax_generate_comments(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
-		}
-		check_ajax_referer( 'snp_generate_comments_nonce', 'nonce' );
-
-		$post_ids = isset( $_POST['post_ids'] ) && is_array( $_POST['post_ids'] )
-			? array_values( array_unique( array_filter( array_map( 'absint', wp_unslash( $_POST['post_ids'] ) ) ) ) )
-			: array( absint( $_POST['post_id'] ?? 0 ) );
-		$post_ids = array_slice( $post_ids, 0, 200 );
-		$count    = max( 1, min( 5, absint( $_POST['count'] ?? 3 ) ) );
-		$style    = sanitize_key( (string) ( $_POST['style'] ?? 'discussion' ) );
-
-		if ( empty( $post_ids ) || ( count( $post_ids ) === 1 && 0 === $post_ids[0] ) ) {
-			wp_send_json_error( array( 'message' => 'Оберіть хоча б одну статтю.' ), 400 );
-		}
-
-		$results = array();
-		foreach ( $post_ids as $post_id ) {
-			$result = SNP_Comments::generate_for_post( (int) $post_id, $count, $style );
-			if ( is_wp_error( $result ) ) {
-				$results[] = array( 'post_id' => (int) $post_id, 'title' => get_the_title( $post_id ), 'error' => $result->get_error_message() );
-			} else {
-				$results[] = $result;
-			}
-		}
-		wp_send_json_success( array(
-			'results' => $results,
-			'total_comments' => array_sum( array_map( function( $item ) { return (int) ( $item['count'] ?? 0 ); }, $results ) ),
-		) );
 	}
 
 	/**
@@ -320,37 +274,113 @@ class SNP_Admin_UI {
 	}
 
 	/**
-	 * Force an immediate PayBox / whitelist verification from the plugin dashboard.
+	 * Dedicated new-window view displaying all created posts in a batch (1..100 articles).
 	 */
-	public function handle_ajax_check_pro_status(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( array( 'message' => 'Недостатньо прав.' ), 403 );
-		}
-		check_ajax_referer( 'snp_check_pro_status_nonce', 'nonce' );
-		$state = SNP_UAPM_Billing::sync_license_now();
-		wp_send_json_success( $state );
+	private function render_batch_view( bool $is_uk ): void {
+		$raw_ids = isset( $_GET['ids'] ) ? (string) $_GET['ids'] : '';
+		$ids     = array_values( array_filter( array_map( 'absint', explode( ',', $raw_ids ) ) ) );
+
+		$posts = ! empty( $ids )
+			? get_posts(
+				array(
+					'post__in'       => array_slice( $ids, 0, 100 ),
+					'orderby'        => 'post__in',
+					'post_type'      => 'post',
+					'post_status'    => array( 'publish', 'draft', 'pending', 'future', 'private' ),
+					'posts_per_page' => 100,
+				)
+			)
+			: array();
+		?>
+		<div class="wrap">
+			<h1><?php echo esc_html( SNP_PLUGIN_NAME ); ?> — <?php echo $is_uk ? sprintf( 'Створені статті (%d)', count( $posts ) ) : sprintf( 'Created Articles (%d)', count( $posts ) ); ?></h1>
+			<p>
+				<a href="<?php echo esc_url( admin_url( 'edit.php?post_type=post' ) ); ?>" class="button button-secondary">
+					<?php echo $is_uk ? 'Перейти в Усі записи WordPress' : 'Open All WordPress Posts'; ?>
+				</a>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . SNP_PLUGIN_SLUG . '&tab=generator' ) ); ?>" class="button button-primary" style="margin-left:8px;">
+					<?php echo $is_uk ? 'Повернутися в генератор' : 'Back to Generator'; ?>
+				</a>
+			</p>
+			<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:16px; margin-top:16px;">
+				<?php foreach ( $posts as $post ) : ?>
+					<?php
+					$thumb     = get_the_post_thumbnail_url( $post->ID, 'medium' );
+					$cats      = wp_get_post_categories( $post->ID, array( 'fields' => 'names' ) );
+					$cat_label = ! empty( $cats ) && ! is_wp_error( $cats ) ? implode( ', ', $cats ) : '';
+					$seo_score = (string) get_post_meta( $post->ID, 'rank_math_seo_score', true );
+					$cmt_cnt   = (int) get_comments_number( $post->ID );
+					$view_url  = get_permalink( $post->ID );
+					$edit_url  = get_edit_post_link( $post->ID, 'raw' );
+					?>
+					<div class="card" style="padding:16px; margin:0; display:flex; flex-direction:column; justify-content:space-between;">
+						<div>
+							<?php if ( $thumb ) : ?>
+								<img src="<?php echo esc_url( $thumb ); ?>" alt="" style="width:100%; height:160px; object-fit:cover; border-radius:6px; margin-bottom:10px;" />
+							<?php endif; ?>
+							<?php if ( $cat_label || $seo_score ) : ?>
+								<div style="font-size:11px; font-weight:600; color:#1e40af; margin-bottom:4px;">
+									<?php echo esc_html( $cat_label ); ?>
+									<?php if ( $seo_score ) : ?>
+										· SEO: <?php echo esc_html( $seo_score ); ?>/100
+									<?php endif; ?>
+									· <?php echo $is_uk ? 'Коментарі' : 'Comments'; ?>: <?php echo (int) $cmt_cnt; ?>
+								</div>
+							<?php endif; ?>
+							<h3 style="margin:0 0 8px; font-size:16px;"><?php echo esc_html( $post->post_title ); ?></h3>
+							<p style="color:#475569; font-size:13px; margin:0 0 12px;"><?php echo esc_html( wp_trim_words( $post->post_excerpt ?: wp_strip_all_tags( $post->post_content ), 24, '...' ) ); ?></p>
+						</div>
+						<div style="display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid #e2e8f0; padding-top:10px;">
+							<a href="<?php echo esc_url( $view_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-primary button-small">
+								<?php echo $is_uk ? 'Читати статтю' : 'Read Article'; ?>
+							</a>
+							<a href="<?php echo esc_url( $edit_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary button-small">
+								<?php echo $is_uk ? 'Редагувати' : 'Edit'; ?>
+							</a>
+						</div>
+					</div>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<?php
 	}
 
 	public function render_page(): void {
-		// Refresh PayBox status every time the plugin dashboard is opened so whitelist access is immediate.
-		SNP_UAPM_Billing::sync_license_now();
-		$lang     = snp_get_site_output_language();
-		$is_uk    = ( 'uk' === $lang );
-		$tab      = isset( $_GET['tab'] ) ? sanitize_key( (string) $_GET['tab'] ) : 'generator';
-		$settings = snp_get_settings();
-		$env      = SNP_Editor_Adapter::detect_environment();
-		$license  = SNP_UAPM_Billing::get_license_summary();
-		$is_pro   = ! empty( $license['active_pro'] );
-		if ( $is_pro && 'plans' === $tab ) {
-			$tab = 'generator';
+		$lang  = snp_get_site_output_language();
+		$is_uk = ( 'uk' === $lang );
+
+		if ( ! empty( $_GET['snp_batch_view'] ) ) {
+			$this->render_batch_view( $is_uk );
+			return;
 		}
-		$trial    = SNP_UAPM_Billing::get_trial_status();
-		$pricing  = SNP_UAPM_Billing::get_localized_pro_price( $lang );
-		$plans    = SNP_UAPM_Billing::get_plans_comparison( $lang );
-		$catalog  = SNP_Providers::get_catalog( $lang );
+
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( (string) $_GET['tab'] ) : 'generator';
+		if ( 'plans' === $tab && ! SNP_UAPM_Billing::is_pro_active() ) {
+			// Immediately re-check UAPM PayBox whitelist / Freemius status when viewing Plans tab.
+			SNP_UAPM_Billing::sync_license_now();
+		}
+
+		$settings   = snp_get_settings();
+		$env        = SNP_Editor_Adapter::detect_environment();
+		$license    = SNP_UAPM_Billing::get_license_summary();
+		$is_pro     = ! empty( $license['active_pro'] );
+		$trial      = SNP_UAPM_Billing::get_trial_status();
+		$pricing    = SNP_UAPM_Billing::get_localized_pro_price( $lang, 'plans' === $tab );
+		$plans      = SNP_UAPM_Billing::get_plans_comparison( $lang );
+		$catalog    = SNP_Providers::get_catalog( $lang );
+		$categories = get_categories(
+			array(
+				'hide_empty' => false,
+				'orderby'    => 'name',
+				'order'      => 'ASC',
+			)
+		);
+		$default_cat = (int) get_option( 'default_category', 1 );
 
 		if ( $is_pro ) {
-			$plan_badge = 'PRO';
+			$plan_badge = ! empty( $license['environment'] ) && 'whitelist' === $license['environment']
+				? 'PRO (Whitelist)'
+				: 'PRO';
 		} elseif ( $trial['is_active'] ) {
 			$plan_badge = $is_uk
 				? sprintf( 'Free Trial (%d з %d дн. — повна версія)', $trial['days_left'], $trial['total_days'] )
@@ -361,34 +391,19 @@ class SNP_Admin_UI {
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( SNP_PLUGIN_NAME ); ?> — v<?php echo esc_html( SNP_VERSION ); ?></h1>
-			<p style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-				<button type="button" class="button button-secondary" id="snp-check-pro-status"><?php echo $is_uk ? 'Перевірити PRO / білий список PayBox' : 'Verify PRO / PayBox whitelist'; ?></button>
-				<span id="snp-check-pro-result" role="status" aria-live="polite"></span>
+			<p>
+				<?php
+				echo esc_html(
+					sprintf(
+						$is_uk
+							? 'Мова генерації: Українська · Редактор сайту: %s · Доступ: %s'
+							: 'Output Language: English · Site Editor: %s · Access: %s',
+						strtoupper( $env['resolved'] ),
+						$plan_badge
+					)
+				);
+				?>
 			</p>
-			<script>
-			(function(){
-				var btn=document.getElementById('snp-check-pro-status');
-				var out=document.getElementById('snp-check-pro-result');
-				if(!btn||!out)return;
-				btn.addEventListener('click',async function(){
-					btn.disabled=true; out.textContent='<?php echo esc_js( $is_uk ? 'Перевіряю домен у PayBox…' : 'Checking domain with PayBox…' ); ?>';
-					var fd=new FormData(); fd.append('action','snp_check_pro_status'); fd.append('nonce','<?php echo esc_js( wp_create_nonce( 'snp_check_pro_status_nonce' ) ); ?>');
-					try{
-						var response=await fetch(ajaxurl,{method:'POST',credentials:'same-origin',body:fd});
-						var json=await response.json(); var state=json&&json.data?json.data:{};
-						if(!response.ok||!json.success) throw new Error(state.message||'PayBox check failed');
-						out.style.color=state.active_pro?'#047857':'#b91c1c';
-						out.textContent=state.message||(state.active_pro?'PRO active':'PRO inactive');
-						window.location.reload();
-					}catch(error){out.style.color='#b91c1c';out.textContent=error.message||'Connection error';btn.disabled=false;}
-				});
-			})();
-			</script>
-			<?php if ( $is_pro ) : ?>
-				<p><span style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:4px;padding:6px 10px;font-weight:700;">PRO <?php echo $is_uk ? 'активовано — без обмежень' : 'activated — unlimited access'; ?></span></p>
-			<?php else : ?>
-				<p><?php echo esc_html( sprintf( $is_uk ? 'Мова генерації: Українська · Редактор сайту: %s · Доступ: %s' : 'Output Language: English · Site Editor: %s · Access: %s', strtoupper( $env['resolved'] ), $plan_badge ) ); ?></p>
-			<?php endif; ?>
 
 			<?php if ( isset( $_GET['imported'] ) ) : ?>
 				<div class="notice notice-success is-dismissible">
@@ -417,13 +432,8 @@ class SNP_Admin_UI {
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=providers" class="nav-tab <?php echo 'providers' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Сервіси API, Перевірка та Експорт' : 'API Providers, Verify & Export'; ?>
 				</a>
-				<?php if ( ! $is_pro ) : ?>
 				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=plans" class="nav-tab <?php echo 'plans' === $tab ? 'nav-tab-active' : ''; ?>">
 					<?php echo $is_uk ? 'Тариф Free / PRO' : 'Free / PRO Plans'; ?>
-				</a>
-				<?php endif; ?>
-				<a href="?page=<?php echo esc_attr( SNP_PLUGIN_SLUG ); ?>&tab=comments" class="nav-tab <?php echo 'comments' === $tab ? 'nav-tab-active' : ''; ?>">
-					<?php echo $is_uk ? 'Коментарі' : 'Comments'; ?>
 				</a>
 			</h2>
 
@@ -442,9 +452,12 @@ class SNP_Admin_UI {
 								</td>
 							</tr>
 							<tr>
-								<th><label for="snp-query"><?php echo $is_uk ? 'Тема або назва підприємства (або список через новий рядок)' : 'Topic or Enterprise Name (one per line for batch)'; ?></label></th>
+								<th><label for="snp-query"><?php echo $is_uk ? 'Тема або назва підприємства' : 'Topic or Enterprise Name'; ?></label></th>
 								<td>
-									<textarea id="snp-query" name="query" rows="3" class="large-text" placeholder="<?php echo $is_uk ? 'Наприклад: Історії успіху або Фабрика Грона' : 'e.g. Success Stories or Grona Factory'; ?>" required></textarea>
+									<textarea id="snp-query" name="query" rows="2" class="large-text" placeholder="<?php echo $is_uk ? 'Наприклад: Біографії відомих мільярдерів або Історії успіху відомих компаній' : 'e.g. Biographies of famous billionaires or Success stories of famous companies'; ?>" required></textarea>
+									<small style="color:#64748b; display:block; margin-top:4px;">
+										<?php echo $is_uk ? 'Просто введіть ОДНУ загальну тему — плагін сам підбере потрібну кількість (напр. 30) унікальних людей/компаній і сформує точні заголовки («Історія успіху Білла Гейтса», «Apple — головні події», «Сімейство Ротшильдів — повна історія»).' : 'Enter ONE broad topic — the plugin automatically selects N unique real people/companies and builds explicit named headlines for every article.'; ?>
+									</small>
 								</td>
 							</tr>
 							<tr id="snp-row-tags">
@@ -460,53 +473,31 @@ class SNP_Admin_UI {
 								</td>
 							</tr>
 							<tr>
-								<th><label for="snp-category"><?php echo $is_uk ? 'Категорія статей' : 'Article Category'; ?></label></th>
+								<th><label for="snp-category"><?php echo $is_uk ? 'Категорія публікації' : 'Post Category'; ?></label></th>
 								<td>
-									<select id="snp-category" name="category_id" class="regular-text">
-										<option value="0"><?php echo $is_uk ? 'Без категорії (за замовчуванням)' : 'Default category'; ?></option>
-										<?php foreach ( get_categories( array( 'hide_empty' => false, 'taxonomy' => 'category' ) ) as $category ) : ?>
-											<option value="<?php echo esc_attr( $category->term_id ); ?>"><?php echo esc_html( $category->name ); ?></option>
+									<select id="snp-category" name="category_id">
+										<?php foreach ( $categories as $cat ) : ?>
+											<option value="<?php echo esc_attr( (string) $cat->term_id ); ?>" <?php selected( (int) $cat->term_id, $default_cat ); ?>>
+												<?php echo esc_html( $cat->name ); ?>
+											</option>
 										<?php endforeach; ?>
 									</select>
-									<p class="description"><?php echo $is_uk ? 'Усі створені статті буде додано до вибраної категорії.' : 'All generated articles will be assigned to this category.'; ?></p>
 								</td>
 							</tr>
 							<tr>
-								<th><label for="snp-additional-images"><?php echo $is_uk ? 'Додаткові фото в статті' : 'Additional in-article photos'; ?></label></th>
+								<th><label for="snp-count"><?php echo $is_uk ? 'Кількість статей (1–100)' : 'Number of Articles (1–100)'; ?></label></th>
 								<td>
-									<input type="number" id="snp-additional-images" name="additional_images" min="0" max="10" value="2" style="width:90px;" />
-									<p class="description"><?php echo $is_uk ? 'Кількість фото всередині статті. Головне (мініатюра) зображення додається окремо. Можна вибрати від 0 до 10.' : 'Images inside the article. The featured image is separate. Choose 0 to 10.'; ?></p>
-								</td>
-							</tr>
-							<tr>
-								<th><label for="snp-count"><?php echo $is_uk ? 'Кількість статей' : 'Number of Articles'; ?></label></th>
-								<td>
-									<input type="number" id="snp-count" name="count" min="1" max="20" value="1" style="width:90px;" />
-									<small style="color:#64748b; margin-left:8px;">
-										<?php echo $is_uk ? '(Якщо вказано 1 тему, створиться обрана кількість унікальних статей)' : '(Generates N unique variations or 1 per line)'; ?>
+									<input type="number" id="snp-count" name="count" min="1" max="100" value="1" style="width:90px;" />
+									<span style="margin-left:8px; display:inline-flex; gap:4px; vertical-align:middle;">
+										<?php foreach ( array( 1, 10, 25, 50, 100 ) as $preset_num ) : ?>
+											<button type="button" class="button button-small snp-count-preset" data-count="<?php echo (int) $preset_num; ?>">
+												<?php echo (int) $preset_num; ?>
+											</button>
+										<?php endforeach; ?>
+									</span>
+									<small style="color:#64748b; display:block; margin-top:4px;">
+										<?php echo $is_uk ? 'Для пакетів до 100 статей дослідження й пул фото кешуються, а кожна стаття отримує унікальний кут подачі та заголовок.' : 'For batches up to 100 articles, research & photo pools are cached and each post gets a fresh angle and unique title.'; ?>
 									</small>
-									<p style="margin:8px 0 0;"><label><input type="checkbox" id="snp-auto-subjects" checked /> <?php echo $is_uk ? 'Автоматично підібрати різних реальних людей або компанії для широкої теми (рекомендовано)' : 'Automatically select distinct real people or companies for a broad topic (recommended)'; ?></label></p>
-									<p class="description"><?php echo $is_uk ? 'Якщо введено кілька рядків — кожен рядок використовується окремо. Для однієї широкої теми AI спочатку сформує список різних конкретних об’єктів.' : 'If multiple lines are entered, each line is used as provided. For one broad topic, AI first selects distinct named entities.'; ?></p>
-								</td>
-							</tr>
-							<tr>
-								<th><?php echo $is_uk ? 'Коментарі до нових статей' : 'Comments for new articles'; ?></th>
-								<td>
-									<label><input type="checkbox" id="snp-auto-comments" name="auto_comments" value="1" /> <?php echo $is_uk ? 'Автоматично створювати коментарі до кожної нової статті' : 'Automatically generate comments for each new article'; ?></label>
-									<div style="margin-top:8px;">
-										<label><?php echo $is_uk ? 'Кількість' : 'Count'; ?>
-											<input type="number" name="comments_count" min="1" max="5" value="3" style="width:70px;" />
-										</label>
-										<label style="margin-left:12px;"><?php echo $is_uk ? 'Стиль' : 'Style'; ?>
-											<select name="comments_style">
-												<option value="discussion"><?php echo $is_uk ? 'Для обговорення' : 'Discussion'; ?></option>
-												<option value="supportive"><?php echo $is_uk ? 'Доброзичливі' : 'Supportive'; ?></option>
-												<option value="question"><?php echo $is_uk ? 'Із запитаннями' : 'Questions'; ?></option>
-												<option value="neutral"><?php echo $is_uk ? 'Нейтральні' : 'Neutral'; ?></option>
-											</select>
-										</label>
-									</div>
-									<p class="description"><?php echo $is_uk ? 'Для кожної нової статті коментарі генеруються автоматично — вибирати статтю не потрібно.' : 'Comments are generated automatically for every new article; no article selection is needed.'; ?></p>
 								</td>
 							</tr>
 							<tr>
@@ -518,57 +509,108 @@ class SNP_Admin_UI {
 									</select>
 								</td>
 							</tr>
+							<tr>
+								<th><label for="snp-comment-count"><?php echo $is_uk ? 'Автокоментарі до кожної статті (0–15)' : 'Auto-Generated Comments (0–15)'; ?></label></th>
+								<td>
+									<div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+										<input type="number" id="snp-comment-count" name="comment_count" min="0" max="15" value="3" style="width:76px;" />
+										<select id="snp-comment-style" name="comment_author_style">
+											<option value="nicknames"><?php echo $is_uk ? 'Вигадані реалістичні логіни (andriy_k, olena_koval...)' : 'Realistic Reader Logins (alex_mercer, sarah_k...)'; ?></option>
+											<option value="anonymous"><?php echo $is_uk ? 'Анонім1, Анонім2, Анонім3...' : 'Anonymous1, Anonymous2, Anonymous3...'; ?></option>
+											<option value="mixed"><?php echo $is_uk ? 'Змішаний (логіни + Анонім1, 2...)' : 'Mixed (Logins + Anonymous1, 2...)'; ?></option>
+										</select>
+									</div>
+									<small style="color:#64748b; display:block; margin-top:4px;">
+										<?php echo $is_uk ? 'Коментарі створюються по суті статті з різним часом публікації (0 = без коментарів).' : 'Comments reference the article content with staggered organic timestamps (0 = disabled).'; ?>
+									</small>
+								</td>
+							</tr>
+							<tr>
+								<th><?php echo $is_uk ? 'SEO-просування й індексація' : 'SEO & Indexation Boost'; ?></th>
+								<td>
+									<label style="display:flex; align-items:center; gap:8px;">
+										<input type="checkbox" id="snp-enable-seo" name="enable_seo" value="1" checked />
+										<span>
+											<?php echo $is_uk ? 'Автозаповнення RankMath SEO / Yoast / AIOSEO, тегів, ЧПУ-URL (slug), Alt-фото, OpenGraph та Schema.org Article' : 'Auto-fill RankMath SEO / Yoast / AIOSEO, search tags, clean slug, Image ALT, OpenGraph & Schema.org Article'; ?>
+										</span>
+									</label>
+								</td>
+							</tr>
 						</table>
-						<p class="submit">
+						<p class="submit" style="display:flex; gap:10px; align-items:center;">
 							<button type="submit" class="button button-primary" id="snp-submit-btn">
 								<?php echo $is_uk ? 'Згенерувати статті, рерайт і галерею' : 'Generate Articles, Rewrite & Gallery'; ?>
 							</button>
+							<button type="button" class="button button-secondary" id="snp-stop-btn" style="display:none;">
+								<?php echo $is_uk ? 'Зупинити' : 'Stop'; ?>
+							</button>
 						</p>
 
-						<!-- Live Progress Bar & "Перегляд" Button -->
+						<!-- Live Progress Bar & "Відкрити" Button -->
 						<div id="snp-progress-wrap" style="display:none; margin-top:16px; padding:16px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px;">
-							<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-weight:600; color:#0f172a;">
+							<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-weight:600; color:#0f172a; gap:12px; flex-wrap:wrap;">
 								<span id="snp-progress-stage"><?php echo $is_uk ? 'Пошук і генерація статей...' : 'Searching and generating articles...'; ?></span>
 								<span id="snp-progress-metrics" style="font-family:monospace;">0% · <?php echo $is_uk ? 'Згенеровано: 0 / 1' : 'Generated: 0 / 1'; ?></span>
 							</div>
-							<div style="width:100%; height:12px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
-								<div id="snp-progress-bar" style="width:0%; height:100%; background:#1e40af; transition:width 0.3s ease;"></div>
+							<div style="width:100%; height:14px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+								<div id="snp-progress-bar" style="width:0%; height:100%; background:#1e40af; transition:width 0.25s ease;"></div>
 							</div>
-							<div id="snp-view-action" style="display:none; margin-top:14px; display:none; align-items:center; gap:12px; flex-wrap:wrap;">
+							<div id="snp-view-action" style="display:none; margin-top:14px; align-items:center; gap:12px; flex-wrap:wrap;">
 								<button type="button" id="snp-open-preview-btn" class="button button-primary">
-									<?php echo $is_uk ? 'Перегляд' : 'Preview'; ?>
+									<?php echo $is_uk ? 'Відкрити' : 'Open'; ?>
 								</button>
-								<span style="color:#047857; font-weight:600;">
-									<?php echo $is_uk ? '100% завершено — натисніть «Перегляд», щоб відкрити створені статті у новому вікні.' : '100% complete — click Preview to open created articles in a new window.'; ?>
+								<span id="snp-complete-summary" style="color:#047857; font-weight:600;">
+									<?php echo $is_uk ? '100% завершено — натисніть «Відкрити», щоб відкрити створені статті.' : '100% complete — click Open to view created articles.'; ?>
 								</span>
 							</div>
 						</div>
 
-						<div id="snp-gen-result" style="margin-top:14px;"></div>
+						<div id="snp-gen-result" style="margin-top:14px; max-height:420px; overflow:auto;"></div>
 					</form>
 				</div>
 				<script>
 				(function(){
 					const modeEl = document.getElementById('snp-mode');
 					const rowAddr = document.getElementById('snp-row-address');
+					const countEl = document.getElementById('snp-count');
 					modeEl.addEventListener('change', function() {
 						rowAddr.style.display = this.value === 'company' ? '' : 'none';
 					});
+					document.querySelectorAll('.snp-count-preset').forEach(function(btn){
+						btn.addEventListener('click', function(){
+							countEl.value = this.dataset.count;
+						});
+					});
 
-					let createdViewUrls = [];
+					let createdPostIds = [];
+					let singleViewUrl = '';
+					let stopRequested = false;
+
+					const stopBtn = document.getElementById('snp-stop-btn');
+					if (stopBtn) {
+						stopBtn.addEventListener('click', function(){
+							stopRequested = true;
+							stopBtn.disabled = true;
+						});
+					}
+
 					const previewBtn = document.getElementById('snp-open-preview-btn');
 					if (previewBtn) {
 						previewBtn.addEventListener('click', function() {
-							createdViewUrls.forEach(function(url) {
-								if (url) {
-									window.open(url, '_blank', 'noopener,noreferrer');
-								}
-							});
+							if (createdPostIds.length === 1 && singleViewUrl) {
+								window.open(singleViewUrl, '_blank', 'noopener,noreferrer');
+								return;
+							}
+							if (createdPostIds.length > 0) {
+								const batchUrl = '<?php echo esc_js( admin_url( 'admin.php?page=' . SNP_PLUGIN_SLUG . '&snp_batch_view=1&ids=' ) ); ?>' + createdPostIds.join(',');
+								window.open(batchUrl, '_blank', 'noopener,noreferrer');
+							}
 						});
 					}
 
 					document.getElementById('snp-generator-form').addEventListener('submit', async function(e) {
 						e.preventDefault();
+						const formEl = this;
 						const btn = document.getElementById('snp-submit-btn');
 						const out = document.getElementById('snp-gen-result');
 						const wrap = document.getElementById('snp-progress-wrap');
@@ -578,196 +620,166 @@ class SNP_Admin_UI {
 						const viewActionEl = document.getElementById('snp-view-action');
 
 						const rawLines = document.getElementById('snp-query').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-						const requestedCount = Math.max(1, Math.min(20, parseInt(document.getElementById('snp-count').value || '1', 10)));
-						let queue = rawLines.length > 1 ? rawLines : Array.from({ length: requestedCount }, () => rawLines[0] || '');
-						if (rawLines.length === 1 && requestedCount > 1 && modeEl.value === 'topic' && document.getElementById('snp-auto-subjects').checked) {
-							stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Підбираємо різних реальних людей і компанії...' : 'Selecting distinct real people and companies...' ); ?>';
-							const planData = new FormData();
-							planData.append('action', 'snp_plan_topics');
-							planData.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_plan_topics_nonce' ) ); ?>');
-							planData.append('topic', rawLines[0]);
-							planData.append('count', requestedCount);
-							try {
-								const planResp = await fetch(ajaxurl, { method: 'POST', body: planData });
-								const plan = await planResp.json();
-								if (!plan.success || !plan.data || !Array.isArray(plan.data.subjects)) { throw new Error(plan.data && plan.data.message ? plan.data.message : 'Не вдалося підібрати різні теми.'); }
-								queue = plan.data.subjects;
-							} catch (err) {
-								btn.disabled = false;
-								wrap.style.display = 'none';
-								out.textContent = err.message || 'Помилка підбору тем.';
-								return;
-							}
-						}
-						const total = queue.length;
+						const requestedCount = Math.max(1, Math.min(100, parseInt(countEl.value || '1', 10)));
+						const broadTopic = rawLines[0] || '';
+						const batchId = 'b' + Date.now().toString(36);
+						const nonce = '<?php echo esc_js( wp_create_nonce( 'snp_generate_nonce' ) ); ?>';
 
-						createdViewUrls = [];
+						createdPostIds = [];
+						singleViewUrl = '';
+						stopRequested = false;
 						btn.disabled = true;
+						stopBtn.style.display = requestedCount > 1 || rawLines.length > 1 ? 'inline-block' : 'none';
+						stopBtn.disabled = false;
 						out.innerHTML = '';
 						wrap.style.display = 'block';
 						viewActionEl.style.display = 'none';
-						barEl.style.width = '5%';
-						stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Пошук джерел та верифікація даних...' : 'Searching sources & verifying data...' ); ?>';
-						metricsEl.textContent = '5% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: 0 / ' + total;
+						barEl.style.background = '#1e40af';
+						barEl.style.width = '2%';
 
+						let queue = [];
+						if (rawLines.length > 1) {
+							queue = rawLines.slice(0, 100).map(line => ({
+								subject: line,
+								headline_hint: '',
+								angle: '',
+							}));
+						} else if (requestedCount > 1 && broadTopic) {
+							stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Підбір конкретних героїв / компаній для теми' : 'Planning unique subjects for topic' ); ?> «' + broadTopic + '» (' + requestedCount + ')...';
+							metricsEl.textContent = '2% · <?php echo esc_js( $is_uk ? 'Планування тем...' : 'Planning...' ); ?>';
+
+							try {
+								const pfd = new FormData();
+								pfd.append('action', 'snp_plan_topics');
+								pfd.append('nonce', nonce);
+								pfd.append('broad_topic', broadTopic);
+								pfd.append('count', String(requestedCount));
+								pfd.append('mode', modeEl.value);
+								pfd.append('tags', document.getElementById('snp-tags').value || '');
+								pfd.append('address', document.getElementById('snp-address').value || '');
+
+								const pres = await fetch(ajaxurl, { method: 'POST', body: pfd });
+								const pjson = await pres.json();
+								if (pjson && pjson.success && pjson.data && Array.isArray(pjson.data.items) && pjson.data.items.length > 0) {
+									queue = pjson.data.items.slice(0, requestedCount);
+									const previewNames = queue.slice(0, 8).map(it => it.subject).join(', ') + (queue.length > 8 ? ' ...' : '');
+									out.innerHTML = '<div class="notice notice-info" style="margin:6px 0;"><p><strong><?php echo esc_js( $is_uk ? 'Автоматично підібрано підтем' : 'Auto-planned subjects' ); ?> (' + queue.length + '):</strong> ' + previewNames + '</p></div>';
+								} else {
+									const errMsg = (pjson && pjson.data && pjson.data.message) ? pjson.data.message : 'Planning error';
+									out.innerHTML = '<div class="notice notice-error" style="margin:6px 0;"><p>' + errMsg + '</p></div>';
+									btn.disabled = false;
+									stopBtn.style.display = 'none';
+									barEl.style.background = '#b91c1c';
+									stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Не вдалося підібрати підтеми' : 'Could not plan sub-topics' ); ?>';
+									return;
+								}
+							} catch (perr) {
+								out.innerHTML = '<div class="notice notice-error" style="margin:6px 0;"><p>Network error while planning topics</p></div>';
+								btn.disabled = false;
+								stopBtn.style.display = 'none';
+								barEl.style.background = '#b91c1c';
+								return;
+							}
+						} else {
+							queue = [{ subject: broadTopic, headline_hint: '', angle: '' }];
+						}
+
+						const total = queue.length;
+						stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Запуск генерації статей' : 'Starting article generation' ); ?> (0/' + total + ')...';
+						metricsEl.textContent = '5% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: 0 / ' + total;
+						barEl.style.width = '5%';
+
+						let processedCount = 0;
 						let generatedCount = 0;
 						const listHtml = [];
 
-						for (let i = 0; i < total; i++) {
-							const itemQuery = queue[i];
-							const basePct = Math.round((i / total) * 100);
-							const midPct = Math.min(95, Math.max(basePct + 10, Math.round(((i + 0.45) / total) * 100)));
+						const runTask = async (idx) => {
+							const item = queue[idx];
+							const makeBody = () => {
+								const fd = new FormData(formEl);
+								fd.set('query', item.subject);
+								fd.set('broad_topic', broadTopic);
+								fd.set('planned_subject', item.subject);
+								fd.set('headline_hint', item.headline_hint || '');
+								fd.set('planned_angle', item.angle || '');
+								fd.set('batch_id', batchId);
+								fd.set('batch_index', String(idx + 1));
+								fd.set('batch_total', String(total));
+								fd.append('action', 'snp_generate_article');
+								fd.append('nonce', nonce);
+								return fd;
+							};
 
-							barEl.style.width = midPct + '%';
-							stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Пошук, рерайт і добір фото для' : 'Researching, rewriting & matching photos for' ); ?>: "' + itemQuery + '" (' + (i + 1) + '/' + total + ')';
-							metricsEl.textContent = midPct + '% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: ' + generatedCount + ' / ' + total;
-
-							const fd = new FormData(this);
-							fd.set('query', itemQuery);
-							fd.append('action', 'snp_generate_article');
-							fd.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_generate_nonce' ) ); ?>');
-
-							try {
-								const resp = await fetch(ajaxurl, { method: 'POST', body: fd });
-								const res = await resp.json();
-								if (!res.success) {
-									listHtml.push('<div class="notice notice-error"><p>' + itemQuery + ': ' + (res.data && res.data.message ? res.data.message : 'Error') + '</p></div>');
-								} else {
-									generatedCount++;
-									const d = res.data;
-									const openUrl = d.view_url || d.edit_url;
-									if (openUrl) createdViewUrls.push(openUrl);
-									listHtml.push(
-										'<div class="notice notice-success"><p><strong>' + d.title + '</strong> · ' + (d.source_check_available ? ('Унікальність щодо джерел: ' + d.uniqueness_score + '%') : 'Перевірка за зовнішніми джерелами: немає даних') + ' · Унікальність щодо матеріалів сайту: ' + (d.site_uniqueness_score || 0) + '% · SEO: ' + (d.seo_score || 0) + '/100 · Редактор: ' + d.editor_used + ' · Фото: ' + d.gallery_count + ' · Коментарі: ' + (d.comments_count || 0) + ' (<a href="' + openUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити статтю' : 'View Post' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
-									);
+							let ok = false;
+							let lastErr = 'Network error';
+							for (let attempt = 0; attempt < 2; attempt++) {
+								try {
+									const resp = await fetch(ajaxurl, { method: 'POST', body: makeBody() });
+									const res = await resp.json();
+									if (res && res.success && res.data) {
+										const d = res.data;
+										generatedCount++;
+										if (d.post_id) createdPostIds.push(d.post_id);
+										singleViewUrl = d.view_url || d.edit_url || '';
+										listHtml.unshift(
+											'<div class="notice notice-success" style="margin:6px 0;"><p><strong>#' + (idx + 1) + ' ' + d.title + '</strong> · ' + (d.category_name ? d.category_name + ' · ' : '') + 'Унікальність: ' + d.uniqueness_score + '% · Фото: ' + d.gallery_count + (d.seo_score ? ' · SEO: ' + d.seo_score + '/100' : '') + ' · Коментарі: ' + (d.comments_added || 0) + ' (<a href="' + singleViewUrl + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Відкрити' : 'Open' ); ?></a> | <a href="' + d.edit_url + '" target="_blank" rel="noopener noreferrer"><?php echo esc_js( $is_uk ? 'Редагувати' : 'Edit' ); ?></a>)</p></div>'
+										);
+										ok = true;
+										break;
+									}
+									lastErr = (res && res.data && res.data.message) ? res.data.message : 'Error';
+									if (attempt === 0 && /429|timeout|limit/i.test(lastErr)) {
+										await new Promise(r => setTimeout(r, 1200));
+										continue;
+									}
+									break;
+								} catch (err) {
+									lastErr = 'Network error';
+									if (attempt === 0) {
+										await new Promise(r => setTimeout(r, 1000));
+									}
 								}
-							} catch (err) {
-								listHtml.push('<div class="notice notice-error"><p>' + itemQuery + ': Network error</p></div>');
 							}
 
-							const donePct = Math.round(((i + 1) / total) * 100);
-							barEl.style.width = donePct + '%';
-							metricsEl.textContent = donePct + '% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: ' + generatedCount + ' / ' + total;
-							out.innerHTML = listHtml.join('');
+							if (!ok) {
+								listHtml.unshift('<div class="notice notice-error" style="margin:6px 0;"><p>#' + (idx + 1) + ' ' + item.subject + ': ' + lastErr + '</p></div>');
+							}
+
+							processedCount++;
+							const pct = Math.max(5, Math.round((processedCount / total) * 100));
+							barEl.style.width = pct + '%';
+							stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Обробка та генерація' : 'Generating' ); ?>: "' + item.subject + '" (' + processedCount + '/' + total + ')';
+							metricsEl.textContent = pct + '% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: ' + generatedCount + ' / ' + total;
+							out.innerHTML = listHtml.slice(0, 100).join('');
+						};
+
+						// Prime index 0 first, then run 2 parallel workers for articles 2..100.
+						if (total > 0 && !stopRequested) {
+							await runTask(0);
+						}
+
+						if (total > 1 && !stopRequested) {
+							let cursor = 1;
+							const workers = Array.from({ length: Math.min(2, total - 1) }, async () => {
+								while (cursor < total && !stopRequested) {
+									const nextIdx = cursor++;
+									await runTask(nextIdx);
+								}
+							});
+							await Promise.all(workers);
 						}
 
 						btn.disabled = false;
+						stopBtn.style.display = 'none';
 						barEl.style.width = '100%';
-						stageEl.textContent = '<?php echo esc_js( $is_uk ? 'Генерацію завершено' : 'Generation completed' ); ?>';
+						barEl.style.background = generatedCount > 0 ? '#047857' : '#b91c1c';
+						stageEl.textContent = stopRequested
+							? '<?php echo esc_js( $is_uk ? 'Генерацію зупинено користувачем' : 'Generation stopped' ); ?>'
+							: '<?php echo esc_js( $is_uk ? 'Генерацію завершено' : 'Generation completed' ); ?>';
 						metricsEl.textContent = '100% · <?php echo esc_js( $is_uk ? 'Згенеровано' : 'Generated' ); ?>: ' + generatedCount + ' / ' + total;
-						if (createdViewUrls.length > 0) {
+						if (createdPostIds.length > 0) {
 							viewActionEl.style.display = 'flex';
 						}
-					});
-				})();
-				</script>
-			<?php elseif ( 'comments' === $tab ) : ?>
-				<?php
-				$comment_posts = get_posts(
-					array(
-						'post_type'        => 'post',
-						'post_status'      => 'publish',
-						'numberposts'      => -1,
-						'orderby'          => 'title',
-						'order'            => 'ASC',
-						'suppress_filters' => false,
-					)
-				);
-				?>
-				<div class="card" style="max-width: 1000px; padding: 20px; margin-top: 20px;">
-					<h3><?php echo $is_uk ? 'Коментарі до вже створених статей' : 'Comments for Existing Articles'; ?></h3>
-					<p><?php echo $is_uk ? 'Позначте одну, декілька статей або натисніть «Вибрати всі». Для кожної обраної статті буде створено вказану кількість коментарів.' : 'Select one, several, or all published articles. The selected number of comments will be generated for each article.'; ?></p>
-					<p><label for="snp-comments-search"><strong><?php echo $is_uk ? 'Пошук за назвою статті' : 'Search articles by title'; ?></strong></label><br /><input type="search" id="snp-comments-search" class="regular-text" style="width:100%;max-width:520px;" placeholder="<?php echo esc_attr( $is_uk ? 'Почніть вводити назву…' : 'Start typing a title…' ); ?>" /></p>
-					<p><label><input type="checkbox" id="snp-comments-select-all" /> <strong><?php echo $is_uk ? 'Вибрати всі знайдені статті' : 'Select all visible articles'; ?></strong></label> <span id="snp-comments-visible-count" class="description"></span></p>
-					<div style="max-height:360px; overflow:auto; border:1px solid #dcdcde; padding:10px; background:#fff;">
-						<?php if ( empty( $comment_posts ) ) : ?>
-							<p><?php echo $is_uk ? 'Опублікованих статей поки немає.' : 'There are no published articles yet.'; ?></p>
-						<?php else : ?>
-							<?php foreach ( $comment_posts as $comment_post ) : ?>
-								<label class="snp-comments-post-row" data-title="<?php echo esc_attr( $comment_post->post_title ); ?>" style="display:block; padding:5px 0; border-bottom:1px solid #f0f0f1;">
-									<input type="checkbox" class="snp-comments-post-checkbox" name="post_ids[]" value="<?php echo (int) $comment_post->ID; ?>" />
-									<?php echo esc_html( $comment_post->post_title ); ?>
-								</label>
-							<?php endforeach; ?>
-						<?php endif; ?>
-					</div>
-					<form id="snp-comments-form">
-						<table class="form-table">
-							<tr>
-								<th><label for="snp-comments-count"><?php echo $is_uk ? 'Коментарів до кожної статті' : 'Comments per article'; ?></label></th>
-								<td><input type="number" id="snp-comments-count" name="count" min="1" max="5" value="3" /></td>
-							</tr>
-							<tr>
-								<th><label for="snp-comments-style"><?php echo $is_uk ? 'Стиль коментарів' : 'Comment style'; ?></label></th>
-								<td>
-									<select id="snp-comments-style" name="style">
-										<option value="discussion"><?php echo $is_uk ? 'Для обговорення' : 'Discussion'; ?></option>
-										<option value="supportive"><?php echo $is_uk ? 'Доброзичливі' : 'Supportive'; ?></option>
-										<option value="question"><?php echo $is_uk ? 'Із запитаннями' : 'Questions'; ?></option>
-										<option value="neutral"><?php echo $is_uk ? 'Нейтральні' : 'Neutral'; ?></option>
-									</select>
-								</td>
-							</tr>
-						</table>
-						<p><button type="submit" class="button button-primary" id="snp-comments-submit"><?php echo $is_uk ? 'Згенерувати коментарі для вибраних статей' : 'Generate comments for selected articles'; ?></button></p>
-						<div id="snp-comments-result" aria-live="polite"></div>
-					</form>
-				</div>
-				<script>
-				(function(){
-					const form = document.getElementById('snp-comments-form');
-					if (!form) return;
-					const all = document.getElementById('snp-comments-select-all');
-					const search = document.getElementById('snp-comments-search');
-					const rows = Array.from(document.querySelectorAll('.snp-comments-post-row'));
-					const checks = Array.from(document.querySelectorAll('.snp-comments-post-checkbox'));
-					const visibleChecks = function(){ return rows.filter(function(row){ return row.style.display !== 'none'; }).map(function(row){ return row.querySelector('.snp-comments-post-checkbox'); }).filter(Boolean); };
-					const updateVisibleCount = function(){ const visible=visibleChecks(); const el=document.getElementById('snp-comments-visible-count'); if(el) el.textContent='('+visible.length+')'; if(all){ all.checked=visible.length>0 && visible.every(function(box){return box.checked;}); all.indeterminate=visible.some(function(box){return box.checked;}) && !all.checked; } };
-					if(search) search.addEventListener('input',function(){ const q=search.value.trim().toLocaleLowerCase(); rows.forEach(function(row){ row.style.display=row.dataset.title.toLocaleLowerCase().includes(q)?'block':'none'; }); updateVisibleCount(); });
-					if(all) all.addEventListener('change',function(){ visibleChecks().forEach(function(box){box.checked=all.checked;}); updateVisibleCount(); });
-					checks.forEach(function(box){box.addEventListener('change',updateVisibleCount);});
-					updateVisibleCount();
-					form.addEventListener('submit', async function(e){
-						e.preventDefault();
-						const selected = checks.filter(function(box){ return box.checked; }).map(function(box){ return box.value; });
-						const output = document.getElementById('snp-comments-result');
-						const button = document.getElementById('snp-comments-submit');
-						if (!selected.length) { output.textContent = '<?php echo esc_js( $is_uk ? 'Спочатку виберіть хоча б одну статтю.' : 'Select at least one article first.' ); ?>'; return; }
-						button.disabled = true;
-						output.textContent = '<?php echo esc_js( $is_uk ? 'Генерація коментарів…' : 'Generating comments…' ); ?>';
-						const data = new FormData(form);
-						selected.forEach(function(id){ data.append('post_ids[]', id); });
-						data.append('action', 'snp_generate_comments');
-						data.append('nonce', '<?php echo esc_js( wp_create_nonce( 'snp_generate_comments_nonce' ) ); ?>');
-						try {
-							const response = await fetch(ajaxurl, { method: 'POST', body: data });
-							const result = await response.json();
-							output.replaceChildren();
-							if (!result.success) { output.textContent = result.data && result.data.message ? result.data.message : 'Generation failed'; return; }
-							const summary = document.createElement('p');
-							summary.textContent = '<?php echo esc_js( $is_uk ? 'Створено коментарів: ' : 'Comments created: ' ); ?>' + result.data.total_comments;
-							output.appendChild(summary);
-							result.data.results.forEach(function(item){
-								const block = document.createElement('div');
-								block.style.cssText = 'padding:10px;margin:10px 0;background:#f6f7f7;border-left:3px solid ' + (item.error ? '#b91c1c' : '#2271b1') + ';';
-								const title = document.createElement('strong');
-								title.textContent = item.title || ('#' + item.post_id);
-								block.appendChild(title);
-								if (item.error) {
-									const err = document.createElement('p'); err.textContent = item.error; block.appendChild(err);
-								} else {
-									const count = document.createElement('p'); count.textContent = item.count + ' <?php echo esc_js( $is_uk ? 'коментарів опубліковано' : 'comments published' ); ?>'; block.appendChild(count);
-									item.created.forEach(function(comment){ const p = document.createElement('p'); p.textContent = comment.content; block.appendChild(p); });
-								}
-								output.appendChild(block);
-							});
-							const link = document.createElement('a');
-							link.href = '<?php echo esc_js( admin_url( 'edit-comments.php' ) ); ?>';
-							link.textContent = '<?php echo esc_js( $is_uk ? 'Переглянути коментарі' : 'View comments' ); ?>';
-							output.appendChild(link);
-						} catch (error) {
-							output.textContent = '<?php echo esc_js( $is_uk ? 'Помилка з’єднання. Спробуйте ще раз.' : 'Connection error. Please try again.' ); ?>';
-						} finally { button.disabled = false; }
 					});
 				})();
 				</script>

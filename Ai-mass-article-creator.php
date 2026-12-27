@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Ai mass article creator
  * Plugin URI:        https://uaserver.pp.ua/
- * Description:       Генерація та глибокий рерайт унікальних статей (за темою + тегами або за назвою підприємства та адресою) зі 100% релевантним підбором фото, автогалереєю, адаптацією під Elementor/Gutenberg, генерацією коментарів, перевіркою й експортом API та монетизацією Freemius + UA Project Manager PayBox.
- * Version:           2.1.0
+ * Description:       Генерація та глибокий рерайт унікальних статей (1–100 за раз із автопідбором конкретних героїв/компаній за загальною темою, вибір категорії, SEO для RankMath/теги, автогенерація коментарів) зі 100% релевантним підбором фото, автогалереєю, адаптацією під Elementor/Gutenberg, перевіркою й експортом API та монетизацією Freemius + UA Project Manager PayBox.
+ * Version:           2.3.0
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Author:            portallcomua
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SNP_VERSION', '2.1.0' );
+define( 'SNP_VERSION', '2.3.0' );
 define( 'SNP_PLUGIN_SLUG', 'Ai-mass-article-creator' );
 define( 'SNP_PLUGIN_NAME', 'Ai mass article creator' );
 define( 'SNP_PLUGIN_FILE', __FILE__ );
@@ -34,10 +34,10 @@ if ( ! defined( 'SNP_UAPM_API_KEY' ) ) {
 	define( 'SNP_UAPM_API_KEY', '' );
 }
 if ( ! defined( 'SNP_FREEMIUS_PLUGIN_ID' ) ) {
-	define( 'SNP_FREEMIUS_PLUGIN_ID', '' );
+	define( 'SNP_FREEMIUS_PLUGIN_ID', '47580' );
 }
 if ( ! defined( 'SNP_FREEMIUS_CHECKOUT_URL' ) ) {
-	define( 'SNP_FREEMIUS_CHECKOUT_URL', '' );
+	define( 'SNP_FREEMIUS_CHECKOUT_URL', 'https://checkout.freemius.com/product/47580/plan/83774/' );
 }
 define( 'SNP_GITHUB_OWNER', 'portallcomua' );
 define( 'SNP_GITHUB_REPO', 'Ai-mass-article-creator' );
@@ -49,9 +49,9 @@ require_once SNP_PLUGIN_DIR . 'includes/class-researcher.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-rewriter.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-image-matcher.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-editor-adapter.php';
+require_once SNP_PLUGIN_DIR . 'includes/class-seo-comments.php';
+require_once SNP_PLUGIN_DIR . 'includes/class-topic-planner.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-generator.php';
-require_once SNP_PLUGIN_DIR . 'includes/class-seo.php';
-require_once SNP_PLUGIN_DIR . 'includes/class-comments.php';
 require_once SNP_PLUGIN_DIR . 'includes/class-admin-ui.php';
 
 /**
@@ -119,7 +119,7 @@ function snp_bootstrap_plugin(): void {
 	load_plugin_textdomain( SNP_PLUGIN_SLUG, false, dirname( SNP_PLUGIN_BASENAME ) . '/languages' );
 
 	SNP_UAPM_Billing::init();
-	new SNP_SEO();
+	SNP_SEO_Comments::init();
 	new SNP_GitHub_Updater();
 
 	if ( is_admin() ) {

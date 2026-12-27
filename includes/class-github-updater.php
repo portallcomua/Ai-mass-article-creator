@@ -11,12 +11,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SNP_GitHub_Updater {
 
-	const CACHE_KEY = 'snp_github_latest_release_v210';
+	const CACHE_KEY = 'snp_github_latest_release';
 
 	public function __construct() {
 		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_update' ) );
 		add_filter( 'plugins_api', array( $this, 'plugin_info' ), 20, 3 );
 		add_filter( 'upgrader_post_install', array( $this, 'after_install' ), 10, 3 );
+		add_filter( 'http_request_args', array( $this, 'inject_auth_header' ), 10, 2 );
 	}
 
 	/**
@@ -43,12 +44,17 @@ class SNP_GitHub_Updater {
 			}
 		}
 
+		$settings = snp_get_settings();
 		$urls     = self::get_release_urls();
 
 		$headers = array(
 			'Accept'     => 'application/vnd.github+json',
 			'User-Agent' => SNP_PLUGIN_SLUG . '/' . SNP_VERSION,
 		);
+
+		if ( ! empty( $settings['github_token'] ) ) {
+			$headers['Authorization'] = 'Bearer ' . trim( (string) $settings['github_token'] );
+		}
 
 		$response = wp_remote_get(
 			$urls['api_latest'],
@@ -93,7 +99,7 @@ class SNP_GitHub_Updater {
 			'published_at' => ! empty( $data['published_at'] ) ? (string) $data['published_at'] : '',
 		);
 
-		set_transient( self::CACHE_KEY, $release, 30 * MINUTE_IN_SECONDS );
+		set_transient( self::CACHE_KEY, $release, 6 * HOUR_IN_SECONDS );
 		return $release;
 	}
 
@@ -108,9 +114,6 @@ class SNP_GitHub_Updater {
 		}
 
 		if ( version_compare( SNP_VERSION, $release['version'], '<' ) ) {
-			if ( isset( $transient->no_update[ SNP_PLUGIN_BASENAME ] ) ) {
-				unset( $transient->no_update[ SNP_PLUGIN_BASENAME ] );
-			}
 			$plugin_obj              = new stdClass();
 			$plugin_obj->slug        = SNP_PLUGIN_SLUG;
 			$plugin_obj->plugin      = SNP_PLUGIN_BASENAME;
@@ -120,12 +123,7 @@ class SNP_GitHub_Updater {
 			$plugin_obj->tested      = '6.8';
 			$plugin_obj->requires    = '6.0';
 
-			if ( ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
-				$transient->response = array();
-			}
 			$transient->response[ SNP_PLUGIN_BASENAME ] = $plugin_obj;
-		} elseif ( isset( $transient->response[ SNP_PLUGIN_BASENAME ] ) ) {
-			unset( $transient->response[ SNP_PLUGIN_BASENAME ] );
 		}
 
 		return $transient;
@@ -170,9 +168,20 @@ class SNP_GitHub_Updater {
 			$result['destination'] = $proper_destination;
 		}
 
-		// WordPress core restores the active plugin after an update. Do not call
-		// activate_plugin() here: doing so can run activation code mid-upgrade.
+		activate_plugin( SNP_PLUGIN_BASENAME );
 		return $result;
 	}
 
+	public function inject_auth_header( array $args, string $url ): array {
+		$settings = snp_get_settings();
+		if ( empty( $settings['github_token'] ) ) {
+			return $args;
+		}
+
+		if ( strpos( $url, 'github.com' ) !== false || strpos( $url, 'api.github.com' ) !== false ) {
+			$args['headers']['Authorization'] = 'Bearer ' . trim( (string) $settings['github_token'] );
+		}
+
+		return $args;
+	}
 }

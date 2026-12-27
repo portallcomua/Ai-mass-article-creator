@@ -43,10 +43,25 @@ class SNP_UAPM_Billing {
 
 		add_action( 'uapm_license_updated', array( __CLASS__, 'sync_license_now' ) );
 		add_action( self::CRON_HOOK, array( __CLASS__, 'sync_license_now' ) );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_background_sync' ) );
 
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::CRON_HOOK );
 		}
+	}
+
+	/**
+	 * Periodically sync license / domain whitelist status when admin dashboard is opened.
+	 */
+	public static function maybe_background_sync(): void {
+		if ( ! is_admin() || wp_doing_ajax() ) {
+			return;
+		}
+		if ( get_transient( 'snp_uapm_sync_throttle' ) ) {
+			return;
+		}
+		set_transient( 'snp_uapm_sync_throttle', '1', 5 * MINUTE_IN_SECONDS );
+		self::sync_license_now();
 	}
 
 	/**
@@ -105,50 +120,6 @@ class SNP_UAPM_Billing {
 	}
 
 	/**
-	 * Check whether a confirmed Pro license is currently active.
-	 *
-	 * An expires value of 0 means no fixed expiry (for example, an active
-	 * PayBox whitelist entry). Expired licenses are never treated as Pro.
-	 */
-	public static function is_pro_active(): bool {
-		$state = get_option( self::CACHE_LICENSE_OPTION, array() );
-		if ( ! is_array( $state ) || empty( $state['active_pro'] ) ) {
-			return false;
-		}
-
-		$expires = absint( $state['expires'] ?? 0 );
-		return 0 === $expires || $expires > time();
-	}
-
-	/**
-	 * Return a normalized license state for the admin dashboard.
-	 */
-	public static function get_license_summary(): array {
-		$state = get_option( self::CACHE_LICENSE_OPTION, array() );
-		if ( ! is_array( $state ) ) {
-			$state = array();
-		}
-
-		$active_pro = self::is_pro_active();
-		return wp_parse_args(
-			$state,
-			array(
-				'active_pro'     => $active_pro,
-				'plan'           => $active_pro ? 'pro' : 'free_trial',
-				'synced_at'      => '',
-				'message'        => '',
-				'source'         => '',
-				'environment'    => '',
-				'expires'        => 0,
-				'days_left'      => 0,
-				'remote_checked' => false,
-				'http_code'      => 0,
-				'check_error'    => '',
-			)
-		) + array( 'active_pro' => $active_pro );
-	}
-
-	/**
 	 * Fetch Pro pricing & direct Freemius checkout URL from PayBox / Freemius.
 	 *
 	 * @param bool $force Bypass transient cache.
@@ -157,7 +128,7 @@ class SNP_UAPM_Billing {
 	public static function get_paybox_pricing( bool $force = false ): array {
 		if ( ! $force ) {
 			$cached = get_transient( self::CACHE_PRICING_KEY );
-			if ( is_array( $cached ) ) {
+			if ( is_array( $cached ) && ! empty( $cached['checkout_url'] ) ) {
 				return $cached;
 			}
 		}
@@ -166,25 +137,25 @@ class SNP_UAPM_Billing {
 		$service_id   = (int) SNP_UAPM_SERVICE_ID;
 		$project_slug = defined( 'SNP_UAPM_PROJECT_SLUG' ) ? SNP_UAPM_PROJECT_SLUG : strtolower( SNP_PLUGIN_SLUG );
 		$api_key      = defined( 'SNP_UAPM_API_KEY' ) ? trim( (string) SNP_UAPM_API_KEY ) : '';
+		$domain_host  = (string) wp_parse_url( home_url(), PHP_URL_HOST );
 
 		$common_query = array(
+			'domain' => $domain_host,
 			'site'   => home_url(),
-			'domain' => wp_parse_url( home_url(), PHP_URL_HOST ),
 		);
 		if ( '' !== $api_key ) {
 			$common_query['api_key'] = $api_key;
 		}
 
+		// UA Project Manager PayBox exposes /wp-json/upb/v1/service?service=14.
 		$endpoints = array(
-			add_query_arg( array_merge( $common_query, array( 'id' => $service_id ) ), $base_url . '/wp-json/upb/v1/service' ),
-			add_query_arg( array_merge( $common_query, array( 'service_id' => $service_id ) ), $base_url . '/wp-json/upb/v1/service' ),
 			add_query_arg( array_merge( $common_query, array( 'service' => $service_id ) ), $base_url . '/wp-json/upb/v1/service' ),
-			add_query_arg( array_merge( $common_query, array( 'slug' => $project_slug ) ), $base_url . '/wp-json/upb/v1/service' ),
-			$base_url . '/wp-json/uapm/v1/project-config/' . rawurlencode( $project_slug ),
+			add_query_arg( array_merge( $common_query, array( 'service' => $service_id ) ), $base_url . '/wp-json/upb/v1/status' ),
+			add_query_arg( array_merge( $common_query, array( 'id' => $service_id ) ), $base_url . '/wp-json/upb/v1/service' ),
 		);
 
 		$remote_data = array();
-		$source      = 'fallback_pending_paybox_sync';
+		$source      = 'fallback_default';
 
 		foreach ( $endpoints as $url ) {
 			$res = wp_remote_get(
@@ -199,13 +170,12 @@ class SNP_UAPM_Billing {
 				if ( is_array( $json ) ) {
 					$candidate = isset( $json['service'] ) && is_array( $json['service'] ) ? $json['service'] : $json;
 					if (
+						isset( $candidate['price_usd'] ) ||
+						isset( $candidate['price_uah'] ) ||
 						isset( $candidate['price'] ) ||
 						isset( $candidate['amount'] ) ||
-						isset( $candidate['freemius_plugin_id'] ) ||
-						isset( $candidate['freemius_checkout_url'] ) ||
 						isset( $candidate['checkout_url'] ) ||
-						isset( $candidate['payment_url'] ) ||
-						isset( $candidate['buy_url'] )
+						isset( $candidate['url'] )
 					) {
 						$remote_data = $candidate;
 						$source      = 'uapm_paybox_live';
@@ -216,53 +186,46 @@ class SNP_UAPM_Billing {
 		}
 
 		$freemius_plugin_id = (string) ( $remote_data['freemius_plugin_id'] ?? $remote_data['fs_plugin_id'] ?? ( defined( 'SNP_FREEMIUS_PLUGIN_ID' ) ? SNP_FREEMIUS_PLUGIN_ID : '' ) );
-		$raw_price          = (float) ( $remote_data['price'] ?? $remote_data['amount'] ?? 0 );
-		$raw_currency       = strtoupper( sanitize_text_field( (string) ( $remote_data['currency'] ?? 'USD' ) ) );
-		$period             = sanitize_text_field( (string) ( $remote_data['billing_cycle'] ?? $remote_data['period'] ?? 'year' ) );
-		$checkout_url       = '';
-
-		// Prefer direct configured Freemius Checkout URL or URL returned by PayBox.
-		if ( defined( 'SNP_FREEMIUS_CHECKOUT_URL' ) && '' !== trim( (string) SNP_FREEMIUS_CHECKOUT_URL ) ) {
-			$checkout_url = esc_url_raw( trim( (string) SNP_FREEMIUS_CHECKOUT_URL ) );
-		} elseif ( ! empty( $remote_data['freemius_checkout_url'] ) ) {
-			$checkout_url = esc_url_raw( (string) $remote_data['freemius_checkout_url'] );
-		} elseif ( ! empty( $remote_data['checkout_url'] ) ) {
-			$checkout_url = esc_url_raw( (string) $remote_data['checkout_url'] );
-		} elseif ( ! empty( $remote_data['payment_url'] ) ) {
-			$checkout_url = esc_url_raw( (string) $remote_data['payment_url'] );
-		} elseif ( ! empty( $remote_data['buy_url'] ) ) {
-			$checkout_url = esc_url_raw( (string) $remote_data['buy_url'] );
-		} elseif ( ! empty( $remote_data['freemius_url'] ) ) {
-			$checkout_url = esc_url_raw( (string) $remote_data['freemius_url'] );
+		$raw_price          = 0.0;
+		if ( isset( $remote_data['price_usd'] ) && is_numeric( $remote_data['price_usd'] ) ) {
+			$raw_price = (float) $remote_data['price_usd'];
+		} elseif ( isset( $remote_data['amount'] ) && is_numeric( $remote_data['amount'] ) ) {
+			$raw_price = (float) $remote_data['amount'];
+		} elseif ( isset( $remote_data['price'] ) ) {
+			$numeric_str = preg_replace( '/[^0-9.]/', '', (string) $remote_data['price'] );
+			$raw_price   = is_numeric( $numeric_str ) ? (float) $numeric_str : 0.0;
 		}
 
-		// Extract plugin ID from Freemius URL if not explicitly provided.
-		if ( '' === trim( $freemius_plugin_id ) && '' !== $checkout_url && preg_match( '#/plugin/(\d+)#', $checkout_url, $m ) ) {
+		$raw_currency = strtoupper( sanitize_text_field( (string) ( $remote_data['currency'] ?? 'USD' ) ) );
+		$paybox_uah   = isset( $remote_data['price_uah'] ) && is_numeric( $remote_data['price_uah'] ) ? (int) round( (float) $remote_data['price_uah'] ) : 0;
+		$paybox_rate  = isset( $remote_data['exchange_rate'] ) && is_numeric( $remote_data['exchange_rate'] ) ? (float) $remote_data['exchange_rate'] : 0.0;
+
+		if ( ! empty( $remote_data['lifetime'] ) ) {
+			$period = 'lifetime';
+		} else {
+			$period = sanitize_text_field( (string) ( $remote_data['billing_cycle'] ?? $remote_data['period'] ?? 'lifetime' ) );
+		}
+
+		$checkout_url = '';
+		if ( ! empty( $remote_data['checkout_url'] ) ) {
+			$checkout_url = esc_url_raw( (string) $remote_data['checkout_url'] );
+		} elseif ( ! empty( $remote_data['url'] ) ) {
+			$checkout_url = esc_url_raw( (string) $remote_data['url'] );
+		} elseif ( ! empty( $remote_data['freemius_checkout_url'] ) ) {
+			$checkout_url = esc_url_raw( (string) $remote_data['freemius_checkout_url'] );
+		} elseif ( defined( 'SNP_FREEMIUS_CHECKOUT_URL' ) && '' !== trim( (string) SNP_FREEMIUS_CHECKOUT_URL ) ) {
+			$checkout_url = esc_url_raw( trim( (string) SNP_FREEMIUS_CHECKOUT_URL ) );
+		}
+
+		if ( '' === trim( $freemius_plugin_id ) && '' !== $checkout_url && preg_match( '#/(?:plugin|product)/(\d+)#', $checkout_url, $m ) ) {
 			$freemius_plugin_id = $m[1];
 		}
 
-		// Query Freemius public REST API (no SDK) for authoritative live plan price & checkout URL.
-		if ( '' !== trim( $freemius_plugin_id ) && ctype_digit( trim( $freemius_plugin_id ) ) ) {
-			$fs_pricing = self::fetch_freemius_public_pricing( trim( $freemius_plugin_id ) );
-			if ( ! empty( $fs_pricing['price'] ) && (float) $fs_pricing['price'] > 0 ) {
-				$raw_price    = (float) $fs_pricing['price'];
-				$raw_currency = strtoupper( (string) $fs_pricing['currency'] );
-				$period       = (string) $fs_pricing['period'];
-				$source       = 'freemius_and_uapm_synced';
-			}
-			if ( '' === $checkout_url ) {
-				$plan_id      = ! empty( $fs_pricing['plan_id'] ) ? $fs_pricing['plan_id'] : '';
-				$checkout_url = $plan_id
-					? sprintf( 'https://checkout.freemius.com/plugin/%s/plan/%s/', trim( $freemius_plugin_id ), $plan_id )
-					: sprintf( 'https://checkout.freemius.com/plugin/%s/', trim( $freemius_plugin_id ) );
-			}
-		}
-
 		if ( $raw_price <= 0 ) {
-			$raw_price = 29.0;
+			$raw_price = 49.0;
 		}
 		if ( '' === $checkout_url ) {
-			$checkout_url = 'https://checkout.freemius.com/';
+			$checkout_url = 'https://checkout.freemius.com/product/47580/plan/83774/';
 		}
 
 		$pricing = array(
@@ -270,6 +233,8 @@ class SNP_UAPM_Billing {
 			'freemius_plugin_id' => $freemius_plugin_id,
 			'raw_price'          => $raw_price,
 			'raw_currency'       => $raw_currency,
+			'paybox_uah'         => $paybox_uah,
+			'paybox_rate'        => $paybox_rate,
 			'period'             => $period,
 			'checkout_url'       => $checkout_url,
 			'webhook_url'        => sprintf( '%s/wp-json/upb/v1/freemius/webhook/%d', $base_url, $service_id ),
@@ -376,11 +341,15 @@ class SNP_UAPM_Billing {
 		$curr    = (string) $pricing['raw_currency'];
 
 		if ( 'uk' === $lang ) {
-			$rate      = ( 'UAH' === $curr ) ? 1.0 : self::get_nbu_uah_rate( $curr );
-			$uah_price = (int) round( $amount * $rate );
+			$rate      = ! empty( $pricing['paybox_rate'] )
+				? (float) $pricing['paybox_rate']
+				: ( ( 'UAH' === $curr ) ? 1.0 : self::get_nbu_uah_rate( $curr ) );
+			$uah_price = ! empty( $pricing['paybox_uah'] )
+				? (int) $pricing['paybox_uah']
+				: (int) round( $amount * $rate );
 			return array(
 				'display_price'  => number_format( $uah_price, 0, '.', ' ' ) . ' грн',
-				'original_price' => ( 'UAH' !== $curr ) ? sprintf( '(%s %s з Freemius за курсом НБУ %.2f)', $amount, $curr, $rate ) : '',
+				'original_price' => ( 'UAH' !== $curr ) ? sprintf( '(%s %s · курс %.2f грн)', $amount, $curr, $rate ) : '',
 				'currency'       => 'UAH',
 				'uah_amount'     => $uah_price,
 				'nbu_rate'       => $rate,
@@ -425,10 +394,13 @@ class SNP_UAPM_Billing {
 		$service_id   = (int) SNP_UAPM_SERVICE_ID;
 		$project_slug = defined( 'SNP_UAPM_PROJECT_SLUG' ) ? SNP_UAPM_PROJECT_SLUG : strtolower( SNP_PLUGIN_SLUG );
 		$api_key      = defined( 'SNP_UAPM_API_KEY' ) ? trim( (string) SNP_UAPM_API_KEY ) : '';
+		$domain_host  = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$domain_bare  = preg_replace( '/^www\./', '', $domain_host );
 
-		$is_pro  = false;
-		$plan    = 'free_trial';
-		$message = '';
+		$is_pro      = false;
+		$plan        = 'free_trial';
+		$message     = '';
+		$environment = '';
 
 		// 1. If returning from Freemius checkout link, log buyer into PayBox Freemius webhook automatically.
 		if ( ! empty( $checkout_meta['payment_id'] ) || ! empty( $checkout_meta['snp_freemius_return'] ) ) {
@@ -448,6 +420,7 @@ class SNP_UAPM_Billing {
 						'currency' => strtolower( sanitize_text_field( (string) ( $checkout_meta['currency'] ?? $pricing['raw_currency'] ) ) ),
 						'source'   => 'freemius_link',
 						'site_url' => home_url(),
+						'domain'   => $domain_bare,
 					),
 				),
 			);
@@ -469,96 +442,83 @@ class SNP_UAPM_Billing {
 			$message = 'PRO-версія активна.';
 		}
 
-		// 3. Query PayBox by canonical project slug and normalized site domain.
-		// PayBox's /status endpoint resolves the service from the "service" parameter.
-		$remote_checked = false;
-		$check_error    = '';
-		$http_code      = 0;
-		$environment    = $is_pro ? 'uapm_local' : '';
-		$expires        = 0;
-		$days_left      = 0;
-		$query_args     = array(
-			'service'    => $project_slug,
-			'service_id' => $service_id,
-			'email'      => $email,
-			'site'       => home_url(),
-			'domain'     => wp_parse_url( home_url(), PHP_URL_HOST ),
-		);
-		if ( '' !== $api_key ) {
-			$query_args['api_key'] = $api_key;
-		}
+		// 3. Query remote UA Project Manager PayBox status using exact `domain=` + `service=14` contract (supports whitelist & paid domains).
+		if ( ! $is_pro ) {
+			$query_args = array(
+				'service' => $service_id,
+				'domain'  => $domain_bare,
+				'email'   => $email,
+				'site'    => home_url(),
+			);
+			if ( '' !== $api_key ) {
+				$query_args['api_key'] = $api_key;
+			}
 
-		$res = wp_remote_get(
-			add_query_arg( $query_args, $base_url . '/wp-json/upb/v1/status' ),
-			array(
-				'timeout' => 15,
-				'headers' => array( 'Accept' => 'application/json' ),
-			)
-		);
+			$status_endpoints = array(
+				add_query_arg( $query_args, $base_url . '/wp-json/upb/v1/status' ),
+				add_query_arg( $query_args, $base_url . '/wp-json/upb/v1/license/status' ),
+			);
 
-		if ( is_wp_error( $res ) ) {
-			$check_error = $res->get_error_message();
-		} else {
-			$http_code = (int) wp_remote_retrieve_response_code( $res );
-			$body      = json_decode( wp_remote_retrieve_body( $res ), true );
-			if ( 200 === $http_code && is_array( $body ) && ( array_key_exists( 'premium', $body ) || array_key_exists( 'valid', $body ) || isset( $body['state'] ) ) ) {
-				$remote_checked = true;
-				$remote_pro     = ! empty( $body['premium'] )
-					|| ! empty( $body['valid'] )
-					|| in_array( (string) ( $body['state'] ?? '' ), array( 'pro', 'active', 'unlimited' ), true );
-
-				if ( $remote_pro ) {
+			foreach ( $status_endpoints as $endpoint_url ) {
+				$res = wp_remote_get( $endpoint_url, array( 'timeout' => 10 ) );
+				if ( is_wp_error( $res ) || 200 !== wp_remote_retrieve_response_code( $res ) ) {
+					continue;
+				}
+				$body = json_decode( wp_remote_retrieve_body( $res ), true );
+				if ( ! is_array( $body ) ) {
+					continue;
+				}
+				$state_val = strtolower( (string) ( $body['state'] ?? ( $body['status'] ?? '' ) ) );
+				if (
+					! empty( $body['premium'] ) ||
+					! empty( $body['valid'] ) ||
+					in_array( $state_val, array( 'pro', 'unlimited', 'active' ), true ) ||
+					( isset( $body['environment'] ) && 'whitelist' === $body['environment'] )
+				) {
 					$is_pro      = true;
 					$plan        = 'pro';
-					$environment = sanitize_key( (string) ( $body['environment'] ?? 'production' ) );
-					$expires     = absint( $body['expires'] ?? 0 );
-					$days_left   = (int) ( $body['days_left'] ?? 0 );
-					$message     = ( 'whitelist' === $environment )
-						? 'PRO активовано через білий список PayBox.'
-						: 'PRO-версія активна.';
-				} elseif ( ! $is_pro ) {
-					$plan        = 'free_trial';
-					$environment = '';
-					$message     = sanitize_text_field( (string) ( $body['message'] ?? 'PayBox підтвердив: PRO для цього домену не активовано.' ) );
+					$environment = sanitize_text_field( (string) ( $body['environment'] ?? 'paybox' ) );
+					$message     = 'whitelist' === $environment ? 'PRO активна (Whitelist).' : 'PRO-версія активна.';
+					break;
 				}
-			} else {
-				$check_error = ( 200 === $http_code )
-					? 'PayBox повернув неочікувану відповідь.'
-					: sprintf( 'PayBox HTTP %d', $http_code );
 			}
 		}
 
-		if ( ! $remote_checked && ! $is_pro && '' !== $check_error ) {
-			$message = 'Не вдалося перевірити статус PayBox: ' . $check_error;
-		}
-
-		// A temporary PayBox/network failure must never downgrade a previously confirmed PRO site.
-		$previous = get_option( self::CACHE_LICENSE_OPTION, array() );
-		if ( ! $remote_checked && ! $is_pro && is_array( $previous ) && ! empty( $previous['active_pro'] ) ) {
-			$is_pro      = true;
-			$plan        = 'pro';
-			$environment = (string) ( $previous['environment'] ?? 'production' );
-			$expires     = absint( $previous['expires'] ?? 0 );
-			$days_left   = (int) ( $previous['days_left'] ?? 0 );
-			$message     = (string) ( $previous['message'] ?? 'Раніше підтверджений PRO доступ збережено.' );
-		}
-
 		$state = array(
-			'active_pro'    => $is_pro,
-			'plan'          => $is_pro ? 'pro' : $plan,
-			'synced_at'     => current_time( 'mysql' ),
-			'message'       => $message,
-			'source'        => $environment,
-			'environment'   => $environment,
-			'expires'       => $expires,
-			'days_left'     => $days_left,
-			'remote_checked'=> $remote_checked,
-			'http_code'     => $http_code,
-			'check_error'   => $check_error,
+			'active_pro'  => $is_pro,
+			'plan'        => $plan,
+			'environment' => $environment,
+			'domain'      => $domain_bare,
+			'synced_at'   => current_time( 'mysql' ),
+			'message'     => $message,
 		);
 
 		update_option( self::CACHE_LICENSE_OPTION, $state );
 		return $state;
+	}
+
+	/**
+	 * Check whether Pro plan is active.
+	 */
+	public static function is_pro_active(): bool {
+		$cached = get_option( self::CACHE_LICENSE_OPTION, array() );
+		return ! empty( $cached['active_pro'] );
+	}
+
+	/**
+	 * Return current license summary.
+	 */
+	public static function get_license_summary(): array {
+		$cached = get_option( self::CACHE_LICENSE_OPTION, null );
+		if ( ! is_array( $cached ) ) {
+			return array(
+				'active_pro' => false,
+				'plan'       => 'free_trial',
+				'synced_at'  => '',
+				'message'    => '',
+			);
+		}
+		return $cached;
 	}
 
 	/**

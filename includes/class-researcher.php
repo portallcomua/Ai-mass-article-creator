@@ -26,7 +26,16 @@ class SNP_Researcher {
 		$tags     = sanitize_text_field( (string) ( $params['tags'] ?? '' ) );
 		$address  = sanitize_text_field( (string) ( $params['address'] ?? '' ) );
 		$lang     = ( isset( $params['lang'] ) && 'uk' === $params['lang'] ) ? 'uk' : 'en';
+		$batch_id = sanitize_key( (string) ( $params['batch_id'] ?? '' ) );
 		$settings = snp_get_settings();
+
+		$cache_key = $batch_id ? 'snp_res_ctx_' . md5( $batch_id . '|' . $mode . '|' . $query . '|' . $address . '|' . $tags . '|' . $lang ) : '';
+		if ( $cache_key ) {
+			$cached = get_transient( $cache_key );
+			if ( is_array( $cached ) ) {
+				return $cached;
+			}
+		}
 
 		$snippets       = array();
 		$candidate_urls = array();
@@ -126,7 +135,7 @@ class SNP_Researcher {
 			}
 		}
 
-		return array(
+		$result = array(
 			'mode'             => $mode,
 			'query'            => $query,
 			'tags'             => $tags,
@@ -137,6 +146,12 @@ class SNP_Researcher {
 			'candidate_images' => $candidate_urls,
 			'used_sources'     => array_values( array_unique( $used_sources ) ),
 		);
+
+		if ( $cache_key ) {
+			set_transient( $cache_key, $result, 30 * MINUTE_IN_SECONDS );
+		}
+
+		return $result;
 	}
 
 	/**
